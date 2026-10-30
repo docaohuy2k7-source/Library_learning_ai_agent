@@ -1969,4 +1969,3 @@ if __name__ == "__main__":  # python library_research.py fmt cpp --repository fm
     for lim in res.limitations:
         print(f"  {lim.severity:7} {lim.code}: {lim.message}")
 
-researcher = LibraryResearcher(workdir="./repos")   # clones are cached in ./repos
