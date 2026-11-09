@@ -12,14 +12,20 @@ preprocessor, so before parsing we blank those macros out with spaces:
 Blanking keeps byte offsets, so line numbers stay exact; deprecation is read from the original text.
 Declarations inside #if/#ifdef blocks are visited; `#ifndef ..._OBSOLETE_...` blocks mark their
 contents deprecated (and their #else branch not).
+
+Namespace macros (`FMT_BEGIN_NAMESPACE` = `namespace fmt { inline namespace v10 {`, `FMT_END_NAMESPACE` = `}}`)
+are blanked the same way, and the namespace they open is remembered by byte range, so declarations
+between them are reported as `fmt::format`, not as global `format`. Inline namespaces (`v10`, `literals`)
+are collapsed because users never write them; anonymous namespaces are internal linkage and skipped.
 """
 from __future__ import annotations
 
 import re
+import bisect
 from pathlib import Path
-from typing import Any, Iterable, Iterator
+from typing import Any, Iterable, Iterator, Optional
 
-from .treesitter import FileState, TreeSitterExtractor, node_text, squash
+from .treesitter import FileState, TreeSitterExtractor, node_text, squash, top_level
 
 CPP_HIDDEN = {"detail", "details", "internal", "impl", "private"}
 EXPORT_SUFFIX_RE = re.compile(r"^[A-Z][A-Z0-9_]*_(?:API|EXPORT|EXPORTS|EXPORTED|EXTERN|DLL|DLLEXPORT|PUBLIC|"
@@ -151,6 +157,104 @@ def blank_macros(data: bytes, obj: set[str], fn: set[str], real: set[str] = froz
     return bytes(out)
 
 
+_NS_PIECE = re.compile(r'\s*(?:(inline\s+)?namespace(?:\s+([\w:]+))?|export|extern\s*"C(?:\+\+)?")\s*')
+_HIDDEN_NS = None          # marker: inside a hidden (detail/anonymous) namespace
+
+
+def _parse_namespace_open(body: str) -> Optional[tuple[Optional[list[str]], int]]:
+    """`namespace fmt { inline namespace v10 {` -> (["fmt"], 2). None if the body is not only scope openers."""
+    if not body.rstrip().endswith("{"):
+        return None
+    pieces = body.split("{")
+    if pieces[-1].strip():
+        return None
+    parts: list[str] = []
+    hidden = False
+    for piece in pieces[:-1]:
+        m = _NS_PIECE.fullmatch(piece)
+        if not m:
+            return None
+        if "namespace" not in piece or m.group(1):     # export { / extern "C" { / inline namespace v10 {
+            continue
+        if not m.group(2):
+            hidden = True                               # anonymous namespace: internal linkage
+            continue
+        names = m.group(2).split("::")
+        hidden = hidden or any(n in CPP_HIDDEN or n.startswith("_") for n in names)
+        parts += names
+    return (None if hidden else parts), len(pieces) - 1
+
+
+def namespace_macros(texts: Iterable[str]) -> tuple[dict[str, tuple[Optional[list[str]], int]], dict[str, int]]:
+    """Object-like macros that only open or only close scopes.
+
+    Returns (openers: name -> (namespace parts, or None if hidden; braces opened), closers: name -> braces).
+    A macro with any function-like or other definition is left alone.
+    """
+    defs: dict[str, list[Optional[str]]] = {}
+    for text in texts:
+        for name, func, body in _defines(text):
+            defs.setdefault(name, []).append(None if func else body)
+    openers: dict[str, tuple[Optional[list[str]], int]] = {}
+    closers: dict[str, int] = {}
+    for name, bodies in defs.items():
+        if any(b is None for b in bodies):
+            continue
+        nonempty = [b for b in bodies if b.strip()]
+        if not nonempty:
+            continue
+        opens = [_parse_namespace_open(b) for b in nonempty]
+        if all(o is not None for o in opens):
+            openers[name] = max(opens, key=lambda o: (o[1], len(o[0] or [])))
+        elif all(re.fullmatch(r"[\s}]*}[\s}]*", b) for b in nonempty):
+            closers[name] = max(b.count("}") for b in nonempty)
+    return openers, closers
+
+
+def blank_namespace_macros(data: bytes, openers: dict, closers: dict) -> tuple[bytes, list[int], list]:
+    """Blank namespace-macro uses (same length) and return (bytes, change offsets, namespace at each change).
+
+    The namespace at a change is a tuple of parts, or None while inside a hidden namespace."""
+    if not openers and not closers:
+        return data, [], []
+    out = bytearray(data)
+    offsets: list[int] = []
+    scopes: list = []
+    stack: list[tuple[Optional[list[str]], int]] = []      # (parts or None, braces still open)
+
+    def current():
+        if any(parts is None for parts, _ in stack):
+            return _HIDDEN_NS
+        return tuple(p for parts, _ in stack for p in parts)
+
+    offset = 0
+    for line in data.split(b"\n"):
+        if not line.lstrip().startswith(b"#"):
+            code = line.split(b"//", 1)[0]
+            for m in _IDENT_B.finditer(code):
+                name = m.group().decode("ascii", "ignore")
+                if name not in openers and name not in closers:
+                    continue
+                s, e = m.span()
+                out[offset + s: offset + e] = b" " * (e - s)
+                if name in openers:
+                    parts, braces = openers[name]
+                    stack.append((None if parts is None else list(parts), braces))
+                else:
+                    braces = closers[name]
+                    while braces > 0 and stack:
+                        parts, open_ = stack.pop()
+                        if open_ > braces:
+                            stack.append((parts, open_ - braces))
+                            braces = 0
+                        else:
+                            braces -= open_
+                offsets.append(offset + e)
+                scopes.append(current())
+        offset += len(line) + 1
+    return bytes(out), offsets, scopes
+
+
 # --------------------------------------------------------------------------- extractor
 class CppExtractor(TreeSitterExtractor):
     language = "cpp"
@@ -163,9 +267,26 @@ class CppExtractor(TreeSitterExtractor):
     OBSOLETE_RE = re.compile(r"OBSOLETE|DEPRECATED|LEGACY", re.I)
 
     def preprocess(self, loaded: list[tuple[Path, bytes]]) -> list[bytes]:
-        obj, fn, real = collect_attribute_macros(d.decode("utf-8", "replace") for _, d in loaded)
+        texts = [d.decode("utf-8", "replace") for _, d in loaded]
+        obj, fn, real = collect_attribute_macros(texts)
+        openers, closers = namespace_macros(texts)
         self.coverage["macros_blanked"] = sorted(obj | fn)[:100]
-        return [blank_macros(d, obj, fn, real) for _, d in loaded]
+        if openers:
+            self.coverage["namespace_macros"] = sorted(openers)[:20]
+        self._macro_scopes: dict[Path, tuple[list[int], list]] = {}
+        out = []
+        for path, data in loaded:
+            data, offsets, scopes = blank_namespace_macros(data, openers, closers)
+            if offsets:
+                self._macro_scopes[path] = (offsets, scopes)
+            out.append(blank_macros(data, obj, fn, real))
+        return out
+
+    def _macro_namespace(self, st: FileState, byte: int):
+        """Namespace opened by macros at `byte`: () outside any, a tuple of parts, or None if hidden."""
+        offsets, scopes = getattr(self, "_macro_scopes", {}).get(st.path, ([], []))
+        i = bisect.bisect_right(offsets, byte) - 1
+        return scopes[i] if i >= 0 else ()
 
     def default_export_evidence(self, used_fallback: bool) -> str:
         return "source_fallback" if used_fallback else "header"
@@ -176,7 +297,7 @@ class CppExtractor(TreeSitterExtractor):
     # ---- traversal -------------------------------------------------------------------
     def _block(self, block: Any, ns: list[str], classes: list[str], access: str, st: FileState,
                obsolete_guard: bool = False) -> str:
-        for child in block.named_children:
+        for child in top_level(block):
             t = child.type
             if t == "access_specifier":
                 access = node_text(child).strip().rstrip(":").strip()
@@ -203,6 +324,11 @@ class CppExtractor(TreeSitterExtractor):
     def _item(self, node: Any, anchor: Any, ns: list[str], classes: list[str], access: str,
               tmpl: str, st: FileState) -> None:
         t = node.type
+        if not ns and not classes:          # top level: a namespace macro may have opened a namespace
+            macro_ns = self._macro_namespace(st, anchor.start_byte)
+            if macro_ns is _HIDDEN_NS:
+                return
+            ns = list(macro_ns)
         if t == "template_declaration":
             params = next((c for c in node.named_children if c.type == "template_parameter_list"), None)
             inner = [c for c in node.named_children if c.type not in ("template_parameter_list", "requires_clause")]
@@ -211,8 +337,10 @@ class CppExtractor(TreeSitterExtractor):
         elif t == "namespace_definition":
             name, body = node_text(node.child_by_field_name("name")), node.child_by_field_name("body")
             parts = name.split("::") if name else []
-            if body is not None and parts and not any(p in CPP_HIDDEN or p.startswith("_") for p in parts):
-                self._block(body, ns + parts, classes, "public", st)
+            inline = node_text(node).lstrip().startswith("inline")   # users write fmt::, not fmt::v10::
+            if body is not None and (parts or inline) and \
+                    not any(p in CPP_HIDDEN or p.startswith("_") for p in parts):
+                self._block(body, ns + ([] if inline else parts), classes, "public", st)
         elif t == "linkage_specification":
             body = node.child_by_field_name("body")
             if body is not None and body.type == "declaration_list":

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import json
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 from typing import Any, Optional
 
@@ -23,6 +23,10 @@ class Evidence:
     api_id: str = ""
     revision: str = ""        # commit, version or interpreter version
     version_match: str = ""   # exact | unknown | mismatch (docs only)
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "Evidence":
+        return cls(**{k: v for k, v in d.items() if k in _EVIDENCE_FIELDS})
 
 
 @dataclass
@@ -66,9 +70,24 @@ class ApiRecord:
     evidence: list[Evidence] = field(default_factory=list)
     examples: list[Evidence] = field(default_factory=list)
     confidence: float = 0.0
+    # added in 3.2 (all optional, so older consumers are unaffected)
+    doc_usage_count: int = 0            # uses in README/docs/tutorials/examples (each file counted <= 3)
+    test_usage_count: int = 0           # uses in the library's own test suite (each file counted <= 3)
+    bases: list[str] = field(default_factory=list)   # base classes as written (Python)
+    defined_in: str = ""                # module that defines it, when `module` is a shorter public alias
+    inherited_from: str = ""            # base class a member was copied from (DataFrame.head <- NDFrame)
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "ApiRecord":
+        known = {k: v for k, v in d.items() if k in _API_FIELDS}
+        known["evidence"] = [Evidence.from_dict(e) for e in d.get("evidence", [])]
+        known["examples"] = [Evidence.from_dict(e) for e in d.get("examples", [])]
+        return cls(**known)
 
 
 FunctionRecord = ApiRecord  # backwards-compatible name
+_EVIDENCE_FIELDS = frozenset(f.name for f in fields(Evidence))
+_API_FIELDS = frozenset(f.name for f in fields(ApiRecord))
 
 
 @dataclass
@@ -96,6 +115,10 @@ class SourceSet:
     @property
     def revision(self) -> str:
         return self.commit or self.version or (f"python-{self.interpreter_version}" if self.is_stdlib else "")
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "SourceSet":
+        return cls(**{k: v for k, v in d.items() if k in {f.name for f in fields(cls)}})
 
 
 DocSet = SourceSet  # backwards-compatible name
@@ -127,8 +150,8 @@ class ResearchResult:
     coverage: dict[str, Any] = field(default_factory=dict)
 
     def to_dict(self) -> dict[str, Any]:
-        meta = asdict(self.source) | {"revision": self.source.revision, "status": self.status,
-                                       "extracted_total": self.extracted_total, "estimate_basis": ESTIMATE_BASIS}
+        meta = {**asdict(self.source), "revision": self.source.revision, "status": self.status,
+                "extracted_total": self.extracted_total, "estimate_basis": ESTIMATE_BASIS}
         return {"metadata": meta, "coverage": self.coverage,
                 "limitations": [asdict(l) for l in self.limitations], "apis": [asdict(r) for r in self.records]}
 

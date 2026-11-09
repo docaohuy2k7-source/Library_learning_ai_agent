@@ -105,7 +105,13 @@ def detect_api_root(root: Path, library: str, language: str) -> Path:
         return root
     if language == "java":
         java = root / "src" / "main" / "java"
-        return java if _real_dir(java) else root
+        if _real_dir(java):
+            return java
+        # multi-module build (gson/, extras/, metrics/ ...): the module named after the library is the API
+        for n in sorted(names) + [f"{n}-core" for n in sorted(names)]:
+            if _real_dir(root / n) and _real_dir(root / n / "src" / "main" / "java"):
+                return root / n / "src" / "main" / "java"
+        return root
     if language == "javascript":
         for d in ("src", "lib"):
             if _real_dir(root / d):

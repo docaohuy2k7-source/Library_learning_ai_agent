@@ -116,17 +116,59 @@ class RepositoryResolver:
         out.sort(key=lambda c: (not c.exact_match, c.fork or c.archived, -c.stars))
         return out
 
-    def resolve_ref(self, repository_url: str, version: str) -> Optional[str]:
-        """Map a version like 1.4.2 to a tag (v1.4.2, release-1.4.2, name-1.4.2, ...)."""
+    @staticmethod
+    def tag_versions(tag: str) -> list[tuple[str, str]]:
+        """(prefix, version) splits of a tag: v1.2.3 -> ("v", "1.2.3"); gson-parent-2.10.1 -> ("gson-parent-", "2.10.1")."""
+        out = []
+        for i in [0] + [j + 1 for j, ch in enumerate(tag) if ch in "-_/"]:
+            rest = tag[i:]
+            head = rest[1:] if rest[:1] in ("v", "V") else rest
+            if head[:1].isdigit() and re.fullmatch(r"\d[\w.\-+]*", head):
+                out.append((tag[:len(tag) - len(head)], head))
+        return out
+
+    def resolve_ref(self, repository_url: str, version: str, library: str = "") -> Optional[str]:
+        """Map a version like 1.4.2 to a tag (1.4.2, v1.4.2, release-1.4.2, gson-parent-1.4.2, ...).
+
+        Preference: the tag text equals the version (after an optional v), then a prefix that is empty,
+        `v`, `release`/`version`, or names the library (monorepos tag several packages), then the shortest."""
         out = _git(["ls-remote", "--tags", "--refs", "--", repository_url], timeout=60)
-        pattern = re.compile(r"^(?:[A-Za-z][\w]*[-_/])?[vV]?(\d[\w.\-+]*)$")
+        lib = library.lower().replace("_", "-")
         matches = []
         for line in out.splitlines():
             tag = line.split("refs/tags/", 1)[-1].strip()
-            m = pattern.match(tag)
-            if m and versions_equal(m.group(1), version):
-                matches.append(tag)
-        return min(matches, key=lambda t: (t.lstrip("vV") != version.lstrip("vV"), len(t))) if matches else None
+            for prefix, ver in self.tag_versions(tag):
+                if versions_equal(ver, version):
+                    p = prefix.lower().rstrip("-_/v")
+                    rank = 0 if p in ("", "release", "version", "rel") else 1 if lib and lib in p.replace("_", "-") else 2
+                    matches.append(((tag.lstrip("vV") != version.lstrip("vV"), rank, len(tag), tag), tag))
+                    break
+        return min(matches)[1] if matches else None
+
+    def remote_commit(self, repository_url: str, ref: Optional[str]) -> Optional[str]:
+        """Commit a ref points to on the remote, without cloning (None if it cannot be determined).
+
+        Annotated tags are peeled to their commit, so the value equals `git rev-parse HEAD` after checkout."""
+        if ref is not None and re.fullmatch(r"[0-9a-fA-F]{40}", ref):
+            return ref.lower()
+        if ref is not None and not _REF_RE.match(ref):
+            return None
+        args = ["ls-remote", "--", repository_url, "HEAD"] if ref is None else \
+            ["ls-remote", "--tags", "--heads", "--", repository_url, ref, ref + "^{}"]   # ^{}: peeled tag
+        try:
+            out = _git(args, timeout=60)
+        except RuntimeError:
+            return None
+        found: dict[str, str] = {}
+        for line in out.splitlines():
+            sha, _, name = line.partition("\t")
+            found[name.strip()] = sha.strip()
+        if ref is None:
+            return found.get("HEAD")
+        for name in (f"refs/tags/{ref}^{{}}", f"refs/tags/{ref}", f"refs/heads/{ref}"):
+            if name in found:
+                return found[name]
+        return None
 
     def clone(self, repository_url: str, destination: str, ref: Optional[str] = None) -> str:
         """Clone into an empty (or missing) directory, check out `ref`, return the commit hash."""

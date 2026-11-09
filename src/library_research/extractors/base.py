@@ -61,7 +61,7 @@ class FunctionExtractor:
     @staticmethod
     def fold_constructors(records: list[ApiRecord]) -> list[ApiRecord]:
         """Attach constructor signatures to their class; drop copy/move constructors."""
-        classes = {(r.module, r.name): r for r in records if r.kind == "class"}
+        classes = {(r.module, r.name): r for r in records if r.kind in ("class", "exception")}
         out = []
         for r in records:
             if r.kind != "constructor":

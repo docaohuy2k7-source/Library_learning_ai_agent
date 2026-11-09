@@ -1,8 +1,13 @@
 """JavaScript public API extraction. Public = exported.
 
-Handles `export function/class/const`, `export { a, b }`, re-exports across files
+Handles `export function/class/const`, `export { a, b }`, `export default name`, re-exports across files
 (`export { a } from './x'`, `export * from './y'`), `module.exports = {...}` and `exports.name = ...`.
 Re-exports from external packages are reported as unsupported, not followed.
+
+Also public: static members assigned to an exported function/object (`dayjs.extend = (plugin) => {...}`),
+and a class that an exported function returns (`return new Dayjs(cfg)`, export_evidence
+"returned_by_export"). Private by convention: names starting with `_`, `#` or `$`, and one-letter names
+(minified or internal helpers).
 """
 from __future__ import annotations
 
@@ -11,7 +16,7 @@ from collections import defaultdict
 from pathlib import Path
 from typing import Any, Iterable, Optional
 
-from .treesitter import FileState, TreeSitterExtractor, node_text, squash
+from .treesitter import FileState, TreeSitterExtractor, node_text, squash, top_level
 
 _FUNCS = {"arrow_function", "function_expression", "function", "generator_function"}
 
@@ -37,7 +42,7 @@ class JavaScriptExtractor(TreeSitterExtractor):
         named: dict[Path, set[str]] = defaultdict(set)
         star: set[Path] = set()
         for path, _, tree in parsed:
-            for child in tree.root_node.named_children:
+            for child in top_level(tree.root_node):
                 if child.type != "export_statement":
                     continue
                 src = child.child_by_field_name("source")
@@ -81,11 +86,17 @@ class JavaScriptExtractor(TreeSitterExtractor):
             return [squash(node_text(single))] if single is not None else []
         return [squash(node_text(c)) for c in plist.named_children]
 
+    @staticmethod
+    def _private(name: str) -> bool:
+        return not name or name.startswith(("_", "#", "$")) or len(name) < 2
+
     def _exports(self, root: Any, st: FileState) -> tuple[dict[str, tuple[str, Any, Any]], dict[str, str]]:
         top: dict[str, tuple[str, Any, Any]] = {}
         exported: dict[str, str] = {name: "export_statement"
                                     for name in st.extra.get("named", {}).get(st.path.resolve(), ())}
-        for child in root.named_children:
+        statics: list[tuple[str, str, Any, Any]] = []
+        st.extra.setdefault("statics", {})[st.path] = statics
+        for child in top_level(root):
             node, is_exp = child, False
             if child.type == "export_statement":
                 is_exp, node = True, child.child_by_field_name("declaration")
@@ -96,6 +107,8 @@ class JavaScriptExtractor(TreeSitterExtractor):
                                 for s in c.named_children:
                                     if s.child_by_field_name("name") is not None:
                                         exported[node_text(s.child_by_field_name("name"))] = "export_statement"
+                            elif c.type == "identifier":            # export default dayjs
+                                exported[node_text(c)] = "export_statement"
                     continue
             for name, kind, item in self._decls(node):
                 top.setdefault(name, (kind, item, child))
@@ -103,10 +116,21 @@ class JavaScriptExtractor(TreeSitterExtractor):
                     exported[name] = "export_statement"
             if node.type == "expression_statement" and node.named_children and \
                     node.named_children[0].type == "assignment_expression":
-                self._commonjs(node.named_children[0], child, top, exported)
+                e = node.named_children[0]
+                self._commonjs(e, child, top, exported)
+                sm = re.fullmatch(r"([A-Za-z_$][\w$]*)\.([A-Za-z_$][\w$]*)", node_text(e.child_by_field_name("left")))
+                right = e.child_by_field_name("right")
+                if sm and sm.group(1) not in ("module", "exports") and right is not None:
+                    statics.append((sm.group(1), sm.group(2), right, child))   # dayjs.extend = (...) => {}
         if st.path.resolve() in st.extra.get("star", set()):
             for name in top:
                 exported.setdefault(name, "export_statement")
+        for name, (kind, item, _) in top.items():          # `return new Dayjs(cfg)` in an exported function
+            if kind != "function" or name not in exported:
+                continue
+            for cls in re.findall(r"\bnew\s+([A-Za-z_$][\w$]*)\s*\(", node_text(item)):
+                if cls in top and top[cls][0] == "class" and cls not in exported:
+                    exported[cls] = "returned_by_export"
         return top, exported
 
     @staticmethod
@@ -127,7 +151,7 @@ class JavaScriptExtractor(TreeSitterExtractor):
     def extract_file(self, root: Any, st: FileState) -> None:
         top, exported = self._exports(root, st)
         for name, (kind, item, anchor) in top.items():
-            if name not in exported or name.startswith(("_", "#")):
+            if name not in exported or self._private(name):
                 continue
             params = self._params(item) if kind == "function" else []
             self.add(st, "", name, kind, item, anchor,
@@ -136,9 +160,21 @@ class JavaScriptExtractor(TreeSitterExtractor):
             body = item.child_by_field_name("body")
             for m in (body.named_children if kind == "class" and body is not None else []):
                 mname = node_text(m.child_by_field_name("name"))
-                if m.type != "method_definition" or not mname or mname.startswith(("_", "#")):
+                if m.type != "method_definition" or self._private(mname):
                     continue
                 mp = self._params(m)
                 self.add(st, "", f"{name}.{mname}", "constructor" if mname == "constructor" else "method", m, m,
                          signature=f"{mname}({', '.join(mp)})", params=mp, parent=name,
                          header=node_text(m)[:200], export_evidence=exported[name])
+        for obj, prop, right, anchor in st.extra.get("statics", {}).get(st.path, []):
+            if obj not in exported or obj not in top or self._private(obj) or self._private(prop) \
+                    or prop == "prototype":
+                continue
+            ref = top.get(node_text(right)) if right.type == "identifier" else None
+            if ref is not None and ref[0] == "function":     # dayjs.locale = parseLocale
+                right = ref[1]
+            is_fn = right.type in _FUNCS or right.type in ("function_declaration", "generator_function_declaration")
+            params = self._params(right) if is_fn else []
+            self.add(st, "", f"{obj}.{prop}", "method" if is_fn else "property", right, anchor,
+                     signature=f"{prop}({', '.join(params)})" if is_fn else f"{prop} = {squash(node_text(right))[:60]}",
+                     params=params, parent=obj, header=node_text(anchor)[:200], export_evidence=exported[obj])

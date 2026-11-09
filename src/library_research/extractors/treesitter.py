@@ -46,6 +46,30 @@ def leading_comment(anchor: Any) -> tuple[str, str]:
     return "", raw
 
 
+def top_level(node: Any) -> list[Any]:
+    """Named children, with ERROR nodes flattened: when tree-sitter cannot match one construct (an #if inside
+    a base-class list, a macro it cannot expand) it may wrap a whole include-guard block in ERROR, but the
+    declarations inside are still well-formed nodes, so they are kept instead of losing the entire file."""
+    out = []
+    for c in node.named_children:
+        if c.type == "ERROR":
+            out += top_level(c)
+        else:
+            out.append(c)
+    return out
+
+
+def unparsed_bytes(node: Any) -> int:
+    """Bytes inside ERROR nodes that no well-formed child covers (comments count as covered)."""
+    if node.type != "ERROR":
+        return sum(unparsed_bytes(c) for c in node.children) if node.has_error else 0
+    lost = node.end_byte - node.start_byte
+    for c in node.named_children:
+        lost -= c.end_byte - c.start_byte
+        lost += unparsed_bytes(c)
+    return max(0, lost)
+
+
 def make_parser(grammar_module: str):
     try:
         from tree_sitter import Language, Parser
@@ -117,11 +141,15 @@ class TreeSitterExtractor(FunctionExtractor):
                 continue
             loaded.append((path, data))
         parsed = []
+        self.coverage.setdefault("bytes_parsed", 0)
+        self.coverage.setdefault("bytes_unparsed", 0)
         for (path, data), parse_input in zip(loaded, self.preprocess(loaded)):
             tree = parser.parse(parse_input)
             self.coverage["files_parsed"] += 1
+            self.coverage["bytes_parsed"] += len(parse_input)
             if tree.root_node.has_error:
                 self.coverage["files_with_syntax_errors"].append(self.rel(doc_set, path))
+                self.coverage["bytes_unparsed"] += unparsed_bytes(tree.root_node)
             parsed.append((path, data, tree))
         extra = self.prepare(parsed)
         records: list[ApiRecord] = []

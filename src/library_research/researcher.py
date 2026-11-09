@@ -1,21 +1,25 @@
 """Orchestration: library name (+ language, optional version) -> ResearchResult.
 
-    acquire source -> read manifest / verify version -> extract -> docs -> usage -> rank
-    -> permalinks -> status -> delete temporary checkout
+    plan source -> [cache lookup] -> acquire -> read manifest / verify version -> extract -> docs -> usage
+    -> [cache store] -> rank -> permalinks -> status -> delete temporary checkout
 
 Any clone made here is deleted when research() returns or raises, unless keep_checkout=True.
+The analysis (everything before ranking) is cached on disk, keyed by the exact source revision and every
+analysis input (see cache.py), so a second research() of the same library revision skips the clone.
 """
 from __future__ import annotations
 
+import difflib
 import hashlib
 import sys
 import sysconfig
 import zlib
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
-from typing import Optional
+from typing import Any, Optional, Union
 
+from .cache import ResearchCache, tree_fingerprint
 from .docs import DocEnricher, fetch_sphinx_inventory
 from .extractors import SUPPORTED_LANGUAGES, extractor_for
 from .manifest import detect_api_root, read_manifest
@@ -51,21 +55,91 @@ class _Options:
     docs_base_url: str = ""
     include_deprecated: bool = False
     min_evidence: str = "weak"
+    include: tuple[str, ...] = ()
+    exclude: tuple[str, ...] = ()
+
+    @property
+    def uses_urls(self) -> bool:
+        return bool(self.tutorial_urls or self.official_doc_urls or self.docs_base_url)
+
+
+@dataclass
+class _Plan:
+    """Where the source will come from, decided before anything is cloned."""
+    kind: str                           # local | installed | git
+    src: Optional[SourceSet] = None     # local / installed: ready to analyse
+    url: str = ""                       # git
+    ref: Optional[str] = None
+    verified: bool = False
+    trusted: tuple[str, ...] = ()
+    commit: Optional[str] = None        # git: commit the ref points to on the remote (cache key)
+
+
+@dataclass
+class _Analysis:
+    """Everything computed before ranking; what the cache stores."""
+    src: SourceSet
+    records: list[ApiRecord]
+    usage: Usage
+    coverage: dict
+    doc_hits: int
+    limitations: list[Limitation]
+
+    def to_dict(self) -> dict[str, Any]:
+        return {"source": asdict(self.src), "records": [asdict(r) for r in self.records],
+                "usage": self.usage.to_dict(), "coverage": self.coverage, "doc_hits": self.doc_hits,
+                "limitations": [asdict(l) for l in self.limitations]}
+
+    @classmethod
+    def from_dict(cls, d: dict[str, Any]) -> "_Analysis":
+        return cls(SourceSet.from_dict(d["source"]), [ApiRecord.from_dict(r) for r in d["records"]],
+                   Usage.from_dict(d["usage"]), dict(d["coverage"]), int(d["doc_hits"]),
+                   [Limitation(**l) for l in d["limitations"]])
+
+
+_NOT_CACHEABLE_CODES = {"doc_fetch_failed", "tutorial_fetch_failed", "sphinx_inventory_failed"}
+
+
+def parser_versions(language: str) -> dict[str, str]:
+    """Versions that change what extraction sees: the Python grammar (ast) or the tree-sitter runtime and grammar.
+    Recorded in coverage and in the cache key, because e.g. tree-sitter 0.23 recovers from some C++ parse errors
+    differently from 0.25 and returns a different inventory for the same headers."""
+    if language == "python":
+        return {"python": ".".join(map(str, sys.version_info[:2]))}
+    from importlib import metadata
+    from .extractors import EXTRACTORS
+    out = {}
+    for dist in ("tree-sitter", EXTRACTORS[language].grammar.replace("_", "-")):
+        try:
+            out[dist] = metadata.version(dist)
+        except metadata.PackageNotFoundError:
+            out[dist] = "missing"
+    return out
 
 
 class LibraryResearcher:
+    MAX_UNPARSED_SHARE = 0.15   # more unparseable source than this -> syntax_errors is an error (incomplete)
+
     def __init__(self, client: Optional[HttpClient] = None, workdir: Optional[str] = None,
                  resolver: Optional[RepositoryResolver] = None, ranker: Optional[Ranker] = None,
                  enricher: Optional[DocEnricher] = None, url_templates: Optional[dict[str, str]] = None,
-                 keep_checkout: bool = False):
+                 keep_checkout: bool = False, cache: Union[ResearchCache, bool, str, None] = "auto"):
         """workdir: where temporary clones go (default: the system temp dir).
-        keep_checkout: keep clones as a reusable cache instead of deleting them."""
+        keep_checkout: keep clones as a reusable cache instead of deleting them.
+        cache: "auto" (default) = on-disk analysis cache unless LIBRARY_RESEARCH_CACHE=0; True = always on;
+               None/False = off; or a ResearchCache (e.g. ResearchCache("/path/to/dir"))."""
         self.client = client or HttpClient()
         self.resolver = resolver or RepositoryResolver(self.client)
         self.ranker, self.enricher = ranker or Ranker(), enricher or DocEnricher()
         self.workdir = workdir
         self.url_templates = url_templates or {}
         self.keep_checkout = keep_checkout
+        if isinstance(cache, ResearchCache):
+            self.cache: Optional[ResearchCache] = cache
+        elif cache == "auto":
+            self.cache = ResearchCache.from_env()
+        else:
+            self.cache = ResearchCache() if cache is True else None
 
     # ===================================================================== public API
     def research(self, library: str, language: str, *, version: Optional[str] = None,
@@ -74,24 +148,87 @@ class LibraryResearcher:
                  official_doc_urls: tuple[str, ...] = (), official_doc_text: str = "",
                  trusted_doc_hosts: tuple[str, ...] = (), docs_base_url: str = "",
                  include_deprecated: bool = False, min_evidence: str = "weak",
-                 allow_search_match: bool = False, keep_checkout: Optional[bool] = None) -> ResearchResult:
+                 allow_search_match: bool = False, keep_checkout: Optional[bool] = None,
+                 include: tuple[str, ...] = (), exclude: tuple[str, ...] = (),
+                 use_cache: bool = True, refresh_cache: bool = False) -> ResearchResult:
         """Research one library.
 
         Source, in priority order: `source_root` (a local directory, never modified or deleted),
         an installed Python package, or a clone of `repository` / the registry-confirmed repo.
         A GitHub-search hit is only cloned when allow_search_match=True.
+        include / exclude: API names (qualified, Class.method, or a unique short name) the learner wants
+        first / never; unknown names are reported as `name_not_found` limitations.
+        use_cache=False skips the analysis cache for this call; refresh_cache=True recomputes and overwrites.
         """
         language = normalize_language(language)
         if language not in SUPPORTED_LANGUAGES:
             raise ValueError(f"Unsupported language {language!r}. Supported: cpp (c/c++), python, javascript, java.")
+        if min_evidence not in Ranker.LEVELS:
+            raise ValueError(f"min_evidence must be one of {', '.join(Ranker.LEVELS)}, got {min_evidence!r}")
         opts = _Options(limit, tuple(tutorial_urls), tutorial_text, tuple(official_doc_urls), official_doc_text,
-                        tuple(trusted_doc_hosts), docs_base_url, include_deprecated, min_evidence)
+                        tuple(trusted_doc_hosts), docs_base_url, include_deprecated, min_evidence,
+                        tuple(include), tuple(exclude))
         keep = self.keep_checkout if keep_checkout is None else keep_checkout
+        cache = self.cache if use_cache else None
         log = _Log()
-        src, checkout = self._acquire(library, language, version, source_root, repository, ref,
-                                      allow_search_match, keep, log)
+        plan = self._plan(library, language, version, source_root, repository, ref, allow_search_match, log)
+        parts = None
+        if cache is not None:          # the cache may only ever make research faster, never make it fail
+            try:
+                if plan.kind == "git" and hasattr(self.resolver, "remote_commit"):
+                    plan.commit = self.resolver.remote_commit(plan.url, plan.ref)   # one ls-remote, no clone
+                parts = self._cache_parts(plan, library, language, version, opts)
+            except Exception as exc:   # noqa: BLE001
+                log("cache_unavailable", "info", f"Research cache not used: {type(exc).__name__}: {exc}")
+
+        if parts is not None and not refresh_cache:
+            try:
+                stored = cache.load(parts)
+            except Exception as exc:   # noqa: BLE001
+                stored = None
+                log("cache_unavailable", "info", f"Research cache not readable: {type(exc).__name__}: {exc}")
+            if stored is not None:
+                try:
+                    analysis = _Analysis.from_dict(stored)
+                except Exception as exc:   # noqa: BLE001 - any malformed entry is just a miss
+                    log("cache_unreadable", "info", f"Ignored a damaged research-cache entry: {exc}")
+                else:
+                    log.items += analysis.limitations
+                    log("cache_hit", "info", "Analysis loaded from the research cache (same source revision and "
+                        "inputs, same module code); ranking was recomputed for this request.")
+                    return self._finish(analysis, version, opts, log, "hit")
+
+        checkout: Optional[Checkout] = None
         try:
-            result = self._analyse(src, version, opts, log)
+            if plan.kind == "git":
+                checkout = Checkout(self.resolver, plan.url, plan.ref, self.workdir, keep).open()
+                if not checkout.created:
+                    log("checkout_reused", "info", f"Reused cached checkout {checkout.path}")
+                src = SourceSet(library, language, str(checkout.path),
+                                version=version if plan.verified else None, version_verified=plan.verified,
+                                repository_url=plan.url, ref=plan.ref or "", commit=checkout.commit,
+                                provenance="git_commit", trusted_doc_hosts=list(plan.trusted), owned_checkout=True)
+            else:
+                src = plan.src
+            n_before = len(log.items)
+            analysis = self._analyse(src, version, opts, log)
+            analysis.limitations = log.items[n_before:]
+            cache_status = "disabled" if cache is None else "not_cacheable"
+            if cache is not None and plan.kind == "git" and parts is not None and checkout.commit != plan.commit:
+                parts = {**parts, "source": {**parts["source"], "commit": checkout.commit}}   # ref moved meanwhile
+            if parts is not None and not ({l.code for l in analysis.limitations} & _NOT_CACHEABLE_CODES):
+                stored_src = asdict(analysis.src)
+                if checkout is not None and not keep:     # the clone is about to be deleted
+                    stored_src.update(source_root=None, api_root=None, checkout_removed=True)
+                payload = {**analysis.to_dict(), "source": stored_src}
+                try:
+                    ok = cache.store(parts, payload, opts.uses_urls)
+                except Exception as exc:   # noqa: BLE001
+                    ok, cache.last_error = False, f"{type(exc).__name__}: {exc}"
+                cache_status = "stored" if ok else "store_failed"
+                if not ok:
+                    log("cache_write_failed", "info", f"Could not write the research cache: {cache.last_error}")
+            result = self._finish(analysis, version, opts, log, cache_status)
         finally:
             if checkout is not None:
                 checkout.close()            # runs on success *and* on any exception
@@ -106,17 +243,39 @@ class LibraryResearcher:
         return difflib.get_close_matches(name, [r.name for r in records], n=n, cutoff=0.6)
 
     # ===================================================================== pipeline
-    def _analyse(self, src: SourceSet, version: Optional[str], opts: _Options, log: _Log) -> ResearchResult:
+    def _analyse(self, src: SourceSet, version: Optional[str], opts: _Options, log: _Log) -> _Analysis:
         self._read_manifest(src, version, opts, log)
         records, coverage = self._extract(src, log)
         doc_hits = self._apply_docs(records, src, opts, log)
         usage = self._mine_usage(src, opts, log)
-        core = self.ranker.select_core(records, opts.limit, usage, opts.include_deprecated, opts.min_evidence)
+        if records and not any(r.exported for r in records):
+            log("no_public_surface", "warning", "No API item could be traced to a public namespace; non-public "
+                "items were ranked instead.")
+        return _Analysis(src, records, usage, coverage, doc_hits, [])
+
+    def _finish(self, a: _Analysis, version: Optional[str], opts: _Options, log: _Log,
+                cache_status: str) -> ResearchResult:
+        """Ranking and everything after it: cheap, so it runs on every call (cache hit or not)."""
+        src, records, usage = a.src, a.records, a.usage
+        core = self.ranker.select_core(records, opts.limit, usage, opts.include_deprecated, opts.min_evidence,
+                                       include=opts.include, exclude=opts.exclude)
+        unmatched = getattr(self.ranker, "last_unmatched", [])
+        names = sorted({r.qualified_name for r in records} | {r.name for r in records}) if unmatched else []
+        for name in unmatched:
+            close = difflib.get_close_matches(name, names, n=3, cutoff=0.5)
+            log("name_not_found", "warning", f"{name!r} is not an API of {src.library}"
+                + (f"; did you mean {', '.join(close)}?" if close else "."))
+        for ex in getattr(self.ranker, "last_excluded", []):
+            needs = [r.name for r in core if r.module == ex.module and (r.parent == ex.name or ex.name in r.prerequisites)]
+            if needs:
+                log("excluded_prerequisite", "warning", f"You excluded {ex.qualified_name}, but {len(needs)} selected "
+                    f"API(s) depend on it: {', '.join(needs[:5])}.")
         self._add_permalinks(core, src)
         self._evidence_warnings(core, log)
         status = self._status(src, version, records, log)
-        coverage |= {"records_matched_in_docs": doc_hits,
-                     "usage_call_names": sum(1 for k in usage.counts if not k.startswith("tok:"))}
+        coverage = {**a.coverage, "records_matched_in_docs": a.doc_hits,
+                    "usage_call_names": sum(1 for k in usage.counts if not k.startswith(("tok:", "ctok:"))),
+                    "usage_files": dict(usage.files), "cache": cache_status}
         return ResearchResult(core, log.items, src, status, len(records), coverage)
 
     def _read_manifest(self, src: SourceSet, version: Optional[str], opts: _Options, log: _Log) -> None:
@@ -125,7 +284,10 @@ class LibraryResearcher:
         root = Path(src.source_root)
         name, manifest_version, project_urls = read_manifest(root) if root.is_dir() else (None, None, [])
         src.manifest_name = name
-        if name and name.lower().replace("_", "-") != src.library.lower().replace("_", "-"):
+        norm = (name or "").lower().replace("_", "-")
+        for suffix in ("-parent", "-project", "-root"):     # Maven/Gradle aggregator: gson-parent
+            norm = norm[: -len(suffix)] if norm.endswith(suffix) else norm
+        if name and norm != src.library.lower().replace("_", "-"):
             log("manifest_name_mismatch", "warning",
                 f"Manifest name {name!r} differs from requested {src.library!r}; confirm this is the right project.")
         self._verify_version(src, version, manifest_version)
@@ -139,6 +301,7 @@ class LibraryResearcher:
         extractor = extractor_for(src.language)
         records = extractor.get_functions(src)
         coverage = dict(extractor.coverage)
+        coverage["parser"] = parser_versions(src.language)
         self._assign_ids(records, src)
         if not records:
             log("no_declarations", "error", f"No API declarations extracted from {src.api_root}; check language/api root.")
@@ -146,10 +309,15 @@ class LibraryResearcher:
             log("parse_failed", "warning", f"Could not parse {f}")
         errors, parsed = len(coverage["files_with_syntax_errors"]), max(coverage["files_parsed"], 1)
         if errors:
-            severe = errors / parsed > 0.5
+            if coverage.get("bytes_parsed"):   # tree-sitter: judge by how much code was lost, not by file count
+                lost = coverage.get("bytes_unparsed", 0) / coverage["bytes_parsed"]
+                severe = lost > self.MAX_UNPARSED_SHARE
+                detail = f" ({lost:.1%} of the source could not be parsed)"
+            else:
+                severe, detail = errors / parsed > 0.5, ""
             log("syntax_errors", "error" if severe else "warning",
-                f"{errors} of {coverage['files_parsed']} file(s) parsed with syntax errors; declarations near the "
-                "errors may be missing" + ("; too many to trust the inventory" if severe else ""))
+                f"{errors} of {coverage['files_parsed']} file(s) parsed with syntax errors{detail}; declarations "
+                "near the errors may be missing" + ("; too many to trust the inventory" if severe else ""))
         if coverage["files_skipped_too_large"]:
             log("files_too_large", "warning", f"Skipped {len(coverage['files_skipped_too_large'])} oversized file(s)")
         if coverage["symlinks_skipped"]:
@@ -200,17 +368,29 @@ class LibraryResearcher:
         return hits
 
     def _mine_usage(self, src: SourceSet, opts: _Options, log: _Log) -> Usage:
-        usage = UsageMiner().mine_for(src)
+        miner = UsageMiner()
+        usage = miner.mine_for(src)
+        if miner.symlinks_skipped:
+            log("usage_symlinks_skipped", "info", f"Ignored {len(miner.symlinks_skipped)} symlink(s) among "
+                "docs/tests so nothing outside the source tree is read")
+        supplied = 0
         if opts.tutorial_text.strip():
-            usage.add_text(opts.tutorial_text, "tutorial_text")
+            usage.add_text(opts.tutorial_text, "tutorial_text", source="doc")
+            supplied += 1
         for url in opts.tutorial_urls:
             try:
-                usage.add_text(self.client.fetch_text(url), url)
+                usage.add_text(self.client.fetch_text(url), url, source="doc")
+                supplied += 1
             except (RuntimeError, ValueError) as exc:
                 log("tutorial_fetch_failed", "warning", str(exc))
+        if supplied:
+            usage.files["tutorials_supplied"] = supplied
         if not usage.has_calls():
-            log("no_usage_evidence", "warning", "No usage found in tests/examples/tutorials: ranking uses structure "
-                "and documentation only, so importance is not evidence-based.")
+            log("no_usage_evidence", "warning", "No usage found in docs/examples/tests/tutorials: ranking uses "
+                "structure and documentation only, so importance is not evidence-based.")
+        elif not usage.has_doc_usage():
+            log("no_tutorial_usage", "warning", "Usage was found only in the test suite, not in docs/examples/README: "
+                "tests over-represent internals, so pass tutorial_urls or tutorial_text if you can.")
         return usage
 
     @staticmethod
@@ -262,11 +442,11 @@ class LibraryResearcher:
         return "verified" if pinned else "unverified"
 
     # ---- source acquisition ------------------------------------------------------------
-    def _acquire(self, library: str, language: str, version: Optional[str], source_root: Optional[str],
-                 repository: Optional[str], ref: Optional[str], allow_search_match: bool, keep: bool,
-                 log: _Log) -> tuple[SourceSet, Optional[Checkout]]:
+    def _plan(self, library: str, language: str, version: Optional[str], source_root: Optional[str],
+              repository: Optional[str], ref: Optional[str], allow_search_match: bool, log: _Log) -> _Plan:
+        """Decide where the source comes from. Nothing is cloned here."""
         if source_root:
-            return self._local_source(library, language, source_root, repository, ref, log), None
+            return _Plan("local", self._local_source(library, language, source_root, repository, ref, log))
         if language == "python" and repository is None:
             installed = self._find_installed_python(library)
             if installed is not None:
@@ -276,7 +456,7 @@ class LibraryResearcher:
                                      "pass repository=... to fetch the requested version.")
                 installed.version_verified = bool(version and installed.version and not installed.is_stdlib
                                                   and versions_equal(installed.version, version))
-                return installed, None
+                return _Plan("installed", installed)
             log("not_installed", "info", "Library not found locally; resolving a repository instead.")
         trusted: list[str] = []
         if repository is None:
@@ -284,19 +464,42 @@ class LibraryResearcher:
         url = self.resolver.to_clone_url(repository)
         verified = False
         if ref is None and version:
-            ref = self.resolver.resolve_ref(url, version)
+            ref = self.resolver.resolve_ref(url, version, library)
             if ref is None:
                 raise ValueError(f"No tag matching version {version!r} in {url}; pass ref=... explicitly.")
             verified = True
         if ref is None:
             log("unpinned_ref", "warning", "No version/ref given: analysed the default branch HEAD.")
-        checkout = Checkout(self.resolver, url, ref, self.workdir, keep).open()
-        if not checkout.created:
-            log("checkout_reused", "info", f"Reused cached checkout {checkout.path}")
-        src = SourceSet(library, language, str(checkout.path), version=version if verified else None,
-                        version_verified=verified, repository_url=url, ref=ref or "", commit=checkout.commit,
-                        provenance="git_commit", trusted_doc_hosts=trusted, owned_checkout=True)
-        return src, checkout
+        return _Plan("git", url=url, ref=ref, verified=verified, trusted=tuple(trusted))
+
+    def _cache_parts(self, plan: _Plan, library: str, language: str, version: Optional[str],
+                     opts: _Options) -> Optional[dict[str, Any]]:
+        """Cache key parts, or None when this source cannot be identified exactly (then nothing is cached)."""
+        if plan.kind == "git":
+            if not plan.commit:
+                return None
+            source: dict[str, Any] = {"kind": "git", "url": plan.url, "commit": plan.commit,
+                                      "verified": plan.verified, "trusted": sorted(plan.trusted)}
+        else:
+            src = plan.src
+            root = Path(src.api_root or src.source_root or "") if plan.kind == "installed" else Path(src.source_root)
+            fp = tree_fingerprint(root)
+            if fp is None:
+                return None
+            source = {"kind": plan.kind, "root": str(root), "fingerprint": fp, "commit": src.commit,
+                      "version": src.version, "version_verified": src.version_verified,
+                      "provenance": src.provenance, "interpreter": src.interpreter_version if src.is_stdlib else "",
+                      "repository_url": src.repository_url, "ref": src.ref}
+
+        def digest(text: str) -> str:
+            return hashlib.sha256(text.encode("utf-8")).hexdigest() if text.strip() else ""
+        return ResearchCache.key_parts(
+            library=library, language=language, requested_version=version or "", source=source,
+            parser=parser_versions(language),
+            tutorial_urls=list(opts.tutorial_urls), tutorial_text=digest(opts.tutorial_text),
+            official_doc_urls=list(opts.official_doc_urls), official_doc_text=digest(opts.official_doc_text),
+            trusted_doc_hosts=sorted(h.lower() for h in opts.trusted_doc_hosts), docs_base_url=opts.docs_base_url,
+            url_template=self.url_templates.get(library, ""))
 
     def _confirm_repository(self, library: str, language: str, allow_search_match: bool,
                             log: _Log) -> tuple[str, list[str]]:

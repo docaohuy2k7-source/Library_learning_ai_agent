@@ -7,6 +7,14 @@ Rules
 * Module-level UPPER_CASE assignments are constants, Enum subclasses are enums,
   `X: TypeAlias = ...` / `type X = ...` are type aliases.
 * export_evidence records *why* a name is public: package_root | __all__ | public_module.
+* For a package, names are public only where the package really exposes them: re-exports are followed
+  through the import graph (python_surface.ModuleGraph), each record gets the shortest public path
+  (pandas.core.frame.DataFrame -> pandas.DataFrame, `defined_in` keeps the real module), names not
+  reachable from any public namespace get exported=False, and public classes receive the members they
+  inherit from (private) base classes (DataFrame.head from NDFrame).
+* `@overload` stubs are skipped (the implementation is the one API item); exception classes get
+  kind="exception"; class-level aliases (`agg = aggregate`) and accessor/property objects
+  (`str = CachedAccessor(...)`, `index = AxisProperty(...)`) are members too.
 """
 from __future__ import annotations
 
@@ -19,6 +27,7 @@ from typing import Iterable, Optional
 from ..models import ApiRecord, SourceSet
 from ..util import iter_files, safe_read_text
 from .base import FunctionExtractor
+from .python_surface import ModuleGraph, dunder_all, flatten
 
 
 class PythonExtractor(FunctionExtractor):
@@ -28,6 +37,7 @@ class PythonExtractor(FunctionExtractor):
                 "__aexit__", "__call__", "__len__", "__getitem__", "__setitem__", "__delitem__",
                 "__contains__", "__await__"}
     ENUM_BASES = {"Enum", "IntEnum", "StrEnum", "Flag", "IntFlag"}
+    EXC_BASES = {"Exception", "BaseException", "Warning"}
     CONST_RE = re.compile(r"^[A-Z][A-Z0-9_]*$")
 
     def get_functions(self, doc_set: SourceSet) -> list[ApiRecord]:
@@ -44,10 +54,15 @@ class PythonExtractor(FunctionExtractor):
         reexports = self._reexports(root / "__init__.py", root) if is_pkg else set()
         records: list[ApiRecord] = []
         seen: set[tuple[str, str, str]] = set()
+        self.graph = ModuleGraph()
         self.coverage["files_found"] = len(files)
         for path in files:
             try:
-                tree = ast.parse(path.read_text(encoding="utf-8"), filename=str(path))
+                if path.stat().st_size > 2_000_000:
+                    self.coverage["files_skipped_too_large"].append(self.rel(doc_set, path))
+                    continue
+                text = path.read_text(encoding="utf-8")
+                tree = ast.parse(text, filename=str(path))
             except (OSError, UnicodeDecodeError, SyntaxError, ValueError) as exc:
                 self.coverage["files_failed"].append(f"{self.rel(doc_set, path)}: {type(exc).__name__}")
                 continue
@@ -56,42 +71,26 @@ class PythonExtractor(FunctionExtractor):
             if parts and parts[-1] == "__init__":
                 parts.pop()
             module = ".".join(parts) or doc_set.library
+            self.graph.add(tree, module, path.name == "__init__.py")
             if any(isinstance(n, ast.FunctionDef) and n.name == "__getattr__" for n in tree.body):
                 self.coverage["unsupported_features"].append(
                     f"{module} defines module-level __getattr__: lazily exported names are invisible to static analysis")
             ctx = {"doc_set": doc_set, "module": module, "path": path, "all": self._dunder_all(tree),
+                   "lines": text.splitlines(),
                    "reexports": reexports, "is_root": is_pkg and path == root / "__init__.py",
                    "public_module": not any(p.startswith("_") for p in parts), "records": records, "seen": seen}
             self._visit(tree.body, ctx, None)
+        if is_pkg:
+            # Matching re-exports by bare name used to give e.g. the interchange-protocol DataFrame the real
+            # DataFrame's status; following the import graph does not.
+            aliases = self.graph.public_aliases(root.name)
+            records += self.graph.inherited_members(records, aliases)
+            self.graph.apply_aliases(records, aliases, doc_set)   # none reachable -> no_public_surface warning
         return records
 
     # ---- module-level facts ----------------------------------------------------------
-    @staticmethod
-    def _flatten(nodes: Iterable[ast.stmt]) -> Iterable[ast.stmt]:
-        """Descend into if/try/with/for so conditionally defined APIs are found."""
-        for n in nodes:
-            if isinstance(n, (ast.If, ast.With, ast.AsyncWith, ast.For, ast.While)):
-                yield from PythonExtractor._flatten(n.body)
-                yield from PythonExtractor._flatten(getattr(n, "orelse", []))
-            elif isinstance(n, ast.Try):
-                yield from PythonExtractor._flatten(n.body)
-                for h in n.handlers:
-                    yield from PythonExtractor._flatten(h.body)
-                yield from PythonExtractor._flatten(n.orelse + n.finalbody)
-            else:
-                yield n
-
-    @staticmethod
-    def _dunder_all(tree: ast.Module) -> Optional[set[str]]:
-        names: Optional[set[str]] = None
-        for n in tree.body:
-            targets = n.targets if isinstance(n, ast.Assign) else \
-                [n.target] if isinstance(n, (ast.AugAssign, ast.AnnAssign)) else []
-            if any(isinstance(t, ast.Name) and t.id == "__all__" for t in targets) and isinstance(
-                    getattr(n, "value", None), (ast.List, ast.Tuple)):
-                names = (names or set()) | {e.value for e in n.value.elts
-                                            if isinstance(e, ast.Constant) and isinstance(e.value, str)}
-        return names
+    _flatten = staticmethod(flatten)
+    _dunder_all = staticmethod(dunder_all)
 
     @classmethod
     def _reexports(cls, init: Path, root: Path) -> set[str]:
@@ -136,16 +135,44 @@ class PythonExtractor(FunctionExtractor):
         except Exception:
             return names, "(" + ", ".join(names) + ")", ""
 
-    @staticmethod
-    def _deprecated(node: ast.AST, doc: str, decorators: list[str]) -> bool:
-        if any("deprecated" in d.lower() for d in decorators):
+    # numpydoc / Google section headers: text after the first one documents parameters, returns, examples
+    _SECTION_RE = re.compile(r"(?m)^(?:(?:Parameters|Returns|Yields|Raises|Warns|See Also|Notes|Examples|Attributes|"
+                             r"Methods|Other Parameters|References)\s*\n[-=~]{3,}|"
+                             r"(?:Args|Arguments|Returns|Raises|Yields|Examples?|Notes?|Attributes):[ \t]*$)")
+    # a deprecation note about one parameter / input form / behaviour does not deprecate the whole API
+    _PARTIAL_RE = re.compile(r"\b(?:keywords?|arguments?|parameters?|params?|kwargs?|passing|returning|options?|"
+                             r"behaviou?r|support(?:ed)? for|when|if|default|inputs?|values? of|dtype)\b", re.I)
+    _DEPRECATION_WARNINGS = re.compile(r"\b(?:Pending)?DeprecationWarning\b")
+
+    @classmethod
+    def _deprecated(cls, node: ast.AST, doc: str, decorators: list[str]) -> bool:
+        """Deprecated as a whole, judged conservatively (a false "deprecated" drops a core API from the list):
+        * a decorator named `deprecated` / `deprecate` (warnings.deprecated, typing_extensions.deprecated);
+        * a `.. deprecated::` directive or a line starting "Deprecated" in the summary part of the docstring
+          (before Parameters/Returns/...), unless it talks about a parameter, input form or behaviour
+          (pandas: "Returning a tuple from a callable is deprecated" on DataFrame.iloc);
+        * for functions, an *unconditional* top-level warnings.warn(..., DeprecationWarning) - a warning inside
+          `if method is not None:` deprecates a parameter, not the function (DataFrame.fillna)."""
+        if any(re.fullmatch(r"deprecated?", d.split("(")[0].split(".")[-1], re.I) for d in decorators):
             return True
-        if re.search(r"(?im)^\s*(\.\. deprecated::|deprecated\b)", doc):
-            return True
+        if doc:
+            m = cls._SECTION_RE.search(doc)
+            head = doc[:m.start()] if m else doc
+            for d in re.finditer(r"(?m)^(?:\.\. deprecated::|deprecated\b)[^\n]*(?:\n(?:[ \t]+[^\n]*|[ \t]*)(?=\n|$))*",
+                                 head, re.I):
+                note = re.sub(r"^\.\. deprecated::\s*[\w.]*", "", d.group(0), flags=re.I)
+                if not cls._PARTIAL_RE.search(note):
+                    return True
         if isinstance(node, ast.ClassDef):   # a warning inside one method must not deprecate the class
             return False
-        return any(isinstance(n, ast.Name) and n.id in {"DeprecationWarning", "PendingDeprecationWarning"}
-                   for n in ast.walk(node))
+        for stmt in getattr(node, "body", []):
+            call = stmt.value if isinstance(stmt, ast.Expr) and isinstance(stmt.value, ast.Call) else None
+            if call is None or ast.unparse(call.func).split(".")[-1] not in ("warn", "warn_explicit"):
+                continue
+            text = ast.unparse(call)
+            if cls._DEPRECATION_WARNINGS.search(text) or ("FutureWarning" in text and "deprecat" in text.lower()):
+                return True
+        return False
 
     def _visit(self, nodes: Iterable[ast.stmt], ctx: dict, enclosing: Optional[tuple[str, bool, str]]) -> None:
         ds: SourceSet = ctx["doc_set"]
@@ -153,6 +180,9 @@ class PythonExtractor(FunctionExtractor):
         for node in self._flatten(nodes):
             if enclosing is None and (isinstance(node, (ast.Assign, ast.AnnAssign)) or type(node).__name__ == "TypeAlias"):
                 self._visit_assignment(node, ctx, rel)
+                continue
+            if enclosing is not None and isinstance(node, (ast.Assign, ast.AnnAssign)):
+                self._visit_class_assignment(node, ctx, rel, enclosing)
                 continue
             if not isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
                 continue
@@ -171,19 +201,23 @@ class PythonExtractor(FunctionExtractor):
                           export_evidence=export_ev, deprecated=self._deprecated(node, doc, decos),
                           confidence=round(0.45 + (0.3 if doc else 0) + (0.1 if exported else 0), 2))
             if isinstance(node, ast.ClassDef):
-                bases = {ast.unparse(b).split(".")[-1] for b in node.bases}
-                kind = "enum" if bases & self.ENUM_BASES else "class"
-                params, sig = self._class_ctor(node) if kind == "class" else ([], "")
+                written = [ast.unparse(b) for b in node.bases if not isinstance(b, ast.Starred)]
+                bases = {b.split("[")[0].split(".")[-1] for b in written}
+                kind = ("enum" if bases & self.ENUM_BASES else
+                        "exception" if any(b in self.EXC_BASES or b.endswith(("Error", "Exception", "Warning"))
+                                           for b in bases) else "class")
+                params, sig = self._class_ctor(node) if kind in ("class", "exception") else ([], "")
                 self._add(ctx, self.build(ds, ctx["module"], scoped, kind=kind, signature=sig, parameters=params,
-                                          constructors=[sig] if sig else [],
+                                          constructors=[sig] if sig else [], bases=written,
                                           evidence=self.code_evidence(f"class {node.name}{sig}", rel, node.lineno,
                                                                       purpose, "docstring"), **common))
-                if kind == "class":
+                if kind in ("class", "exception"):
                     self._visit(node.body, ctx, (scoped, exported, export_ev))
+                    self._instance_attributes(node, ctx, rel, (scoped, exported, export_ev))
                 continue
-            last = [d.split(".")[-1] for d in decos]
-            if any(x in ("setter", "deleter") for x in last):
-                continue
+            last = [d.split("(")[0].split(".")[-1] for d in decos]
+            if any(x in ("setter", "deleter", "overload") for x in last):
+                continue   # @overload stubs: the implementation below them is the one API item
             is_prop = any(x in ("property", "cached_property") for x in last)
             params, sig, ret = self._signature(node, bool(enclosing) and "staticmethod" not in last)
             kind = "protocol" if is_protocol else "property" if is_prop else "method" if enclosing else "function"
@@ -220,6 +254,95 @@ class PythonExtractor(FunctionExtractor):
                                   evidence=self.code_evidence(f"{name} {sig}".strip(), rel, node.lineno, "", ""),
                                   confidence=0.5 if exported else 0.4))
 
+    ACCESSOR_CALL = re.compile(r"(?:^|\.)(?:\w*Property|property|cached_property|cache_readonly|\w*Accessor|"
+                               r"\w*accessor|\w*Descriptor)$")
+
+    def _visit_class_assignment(self, node: ast.stmt, ctx: dict, rel: str, enclosing: tuple[str, bool, str]) -> None:
+        """`agg = aggregate` (method alias), `index = AxisProperty(...)`, `str = CachedAccessor(...)`."""
+        targets = node.targets if isinstance(node, ast.Assign) else [node.target]
+        value = node.value
+        if value is None or len(targets) != 1 or not isinstance(targets[0], ast.Name):
+            return
+        name = targets[0].id
+        if name.startswith("_"):
+            return
+        ds: SourceSet = ctx["doc_set"]
+        scoped = f"{enclosing[0]}.{name}"
+        common = dict(parent=enclosing[0], prerequisites=[enclosing[0]], source_path=rel, source_line=node.lineno,
+                      exported=enclosing[1], export_evidence=enclosing[2])
+        if isinstance(value, ast.Name):
+            target = ctx.setdefault("index", {}).get((ctx["module"], f"{enclosing[0]}.{value.id}"))
+            if target is None or target.kind not in ("method", "property"):
+                return
+            self._add(ctx, self.build(ds, ctx["module"], scoped, kind=target.kind, signature=target.signature,
+                                      parameters=list(target.parameters), return_type=target.return_type,
+                                      purpose=target.purpose or f"Alias of {target.name}.",
+                                      purpose_origin=target.purpose_origin or "declaration",
+                                      deprecated=target.deprecated, confidence=target.confidence,
+                                      evidence=self.code_evidence(f"{name} = {value.id}", rel, node.lineno,
+                                                                  f"Alias of {target.name}.", "declaration")[:1],
+                                      **common))
+        elif isinstance(value, ast.Call) and self.ACCESSOR_CALL.search(ast.unparse(value.func)):
+            doc = next((a.value for a in value.args + [k.value for k in value.keywords]
+                        if isinstance(a, ast.Constant) and isinstance(a.value, str) and len(a.value) > 25), "")
+            purpose = self._first_line(doc)
+            self._add(ctx, self.build(ds, ctx["module"], scoped, kind="property",
+                                      signature=f"= {ast.unparse(value.func)}(...)", purpose=purpose,
+                                      purpose_origin="docstring" if purpose else "",
+                                      confidence=0.55 if purpose else 0.45,
+                                      evidence=self.code_evidence(f"{name} = {ast.unparse(value)[:120]}", rel,
+                                                                  node.lineno, purpose, "docstring"), **common))
+
+    def _instance_attributes(self, cls: ast.ClassDef, ctx: dict, rel: str, enclosing: tuple[str, bool, str]) -> None:
+        """Documented public attributes set in __init__ (`self.status_code = None`), read by users as
+        `r.status_code`. Only attributes with a `#:` comment above (Sphinx autodoc style), a string literal right
+        below, or a mention in the class docstring count: undocumented ones are implementation state."""
+        init = next((n for n in cls.body if isinstance(n, ast.FunctionDef) and n.name == "__init__"), None)
+        if init is None:
+            return
+        cls_doc = ast.get_docstring(cls) or ""
+        ds: SourceSet = ctx["doc_set"]
+        body = list(self._flatten(init.body))
+        for i, stmt in enumerate(body):
+            targets = stmt.targets if isinstance(stmt, ast.Assign) else \
+                [stmt.target] if isinstance(stmt, ast.AnnAssign) else []
+            for t in targets:
+                if not (isinstance(t, ast.Attribute) and isinstance(t.value, ast.Name) and t.value.id == "self"):
+                    continue
+                name = t.attr
+                scoped = f"{enclosing[0]}.{name}"
+                if name.startswith("_") or (ctx["module"], scoped) in ctx.setdefault("index", {}):
+                    continue
+                purpose = self._attribute_comment(ctx.get("lines", []), stmt.lineno)
+                nxt = body[i + 1] if i + 1 < len(body) else None
+                if not purpose and isinstance(nxt, ast.Expr) and isinstance(nxt.value, ast.Constant) \
+                        and isinstance(nxt.value.value, str):
+                    purpose = self._first_line(nxt.value.value)
+                if not purpose and not re.search(rf"(?<![\w.]){re.escape(name)}\b", cls_doc):
+                    continue
+                try:
+                    value = ast.unparse(stmt.value)[:60] if stmt.value is not None else ""
+                except Exception:
+                    value = ""
+                self._add(ctx, self.build(ds, ctx["module"], scoped, kind="property", signature=f"self.{name} = {value}",
+                                          parent=enclosing[0], prerequisites=[enclosing[0]], source_path=rel,
+                                          source_line=stmt.lineno, purpose=purpose,
+                                          purpose_origin="source_comment" if purpose else "",
+                                          exported=enclosing[1], export_evidence=enclosing[2],
+                                          confidence=0.5 if purpose else 0.4,
+                                          evidence=self.code_evidence(f"self.{name} = {value}", rel, stmt.lineno,
+                                                                      purpose, "source_comment")))
+
+    @staticmethod
+    def _attribute_comment(lines: list[str], lineno: int) -> str:
+        """Text of the `#:` comment block directly above line `lineno` (1-based)."""
+        out: list[str] = []
+        i = lineno - 2
+        while 0 <= i < len(lines) and lines[i].strip().startswith("#:"):
+            out.insert(0, lines[i].strip()[2:].strip())
+            i -= 1
+        return " ".join(out)[:240]
+
     def _class_ctor(self, node: ast.ClassDef) -> tuple[list[str], str]:
         init = next((n for n in node.body if isinstance(n, ast.FunctionDef) and n.name == "__init__"), None)
         if init is not None:
@@ -236,6 +359,7 @@ class PythonExtractor(FunctionExtractor):
         if key not in ctx["seen"]:
             ctx["seen"].add(key)
             ctx["records"].append(rec)
+            ctx.setdefault("index", {})[(rec.module, rec.name)] = rec
 
     @staticmethod
     def _first_line(doc: str) -> str:
