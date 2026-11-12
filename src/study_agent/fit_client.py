@@ -63,7 +63,7 @@ class FitClient:
             "model": self.model,
             "messages": [{"role": "user", "content": prompt}],
             "temperature": temperature,
-            "max_tokens": 6000,
+            "max_tokens": 10000,
         })
         try:
             return data["choices"][0]["message"]["content"]
