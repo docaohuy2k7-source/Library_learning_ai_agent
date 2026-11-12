@@ -41,7 +41,8 @@ class Lesson:
     minutes: int
     explanation: str = ""
     code_example: str = ""
-    quiz: list[dict] = field(default_factory=list)
+    quiz: list[dict] = field(default_factory=list)       # mỗi câu có "level" 1-5, sắp dễ -> khó
+    exercises: list[dict] = field(default_factory=list)  # bài tập coding, "level" 1-5, sắp dễ -> khó
     verified: bool = False          # nhóm 4 (sandbox) mới được đổi thành True
     sources: list[str] = field(default_factory=list)
 
@@ -134,7 +135,9 @@ class MockWriter:
         return {
             "explanation": "TODO: " + "; ".join(g.summary for g in group),
             "code_example": "# TODO: LLM sinh code, nhóm 4 sẽ chạy kiểm chứng\n",
-            "quiz": [{"q": f"{g.name} dùng để làm gì?", "answer": g.summary} for g in group],
+            "quiz": [{"q": f"{g.name} dùng để làm gì?", "answer": g.summary, "level": 1} for g in group],
+            "exercises": [{"title": f"Thực hành {g.name}", "level": 1, "instructions": "TODO",
+                           "starter_code": "# TODO\n", "solution": "", "hint": ""} for g in group[:1]],
         }
 
 
@@ -143,7 +146,7 @@ LESSON_PROMPT = """Bạn viết bài học cho người {level} về thư viện
 Chỉ dùng thông tin trong TÀI LIỆU dưới đây, không bịa hàm/tham số.
 API cần dạy: {apis}
 TÀI LIỆU: {docs}
-Trả về JSON: {{"explanation": str, "code_example": str, "quiz": [{{"q": str, "answer": str}}]}}"""
+Trả về JSON: {{"explanation": str, "code_example": str, "quiz": [{{"q": str, "answer": str, "level": int}}], "exercises": [{{"title": str, "level": int, "instructions": str, "starter_code": str, "solution": str}}]}}"""
 
 
 # ---------- 5. Ráp thành StudyPlan ----------
@@ -188,6 +191,8 @@ def check_coverage(plan: StudyPlan, items: list[ApiItem], warnings: list[str]) -
             warnings.append(f"'{it.name}' chưa có bài học.")
         elif not any(l.quiz for l in lessons):
             warnings.append(f"'{it.name}' chưa có câu quiz.")
+        elif not any(l.exercises for l in lessons):
+            warnings.append(f"'{it.name}' chưa có bài tập coding.")
 
 
 if __name__ == "__main__":
