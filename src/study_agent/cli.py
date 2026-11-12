@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 
-from learning_path import LearnerProfile, MockWriter, StudyPlan, build_study_plan
+from learning_path import (LearnerProfile, MockWriter, ScheduleScheduler, StudyPlan, TimeSlotDetail,
+                           UserAvailability, build_study_plan)
 
 from .adapter import is_user_facing, to_api_items
 from .fit_client import make_client
@@ -13,7 +15,7 @@ from .writer import QwenWriter
 
 
 def run(library: str, language: str, profile: LearnerProfile, keep_internals: bool = False,
-        mock: bool = False, quiz_count: int = 6, **research_kw) -> tuple[StudyPlan, ResearchResult]:
+        mock: bool = False, quiz_count: int = 6, exercise_count: int = 3, **research_kw) -> tuple[StudyPlan, ResearchResult]:
     client = None
     if not mock:
         client = make_client()
@@ -28,7 +30,7 @@ def run(library: str, language: str, profile: LearnerProfile, keep_internals: bo
     records = result.records if keep_internals else [r for r in result.records if is_user_facing(r)]
     records = records[:budget_apis]
 
-    writer = MockWriter() if mock else QwenWriter(client, records, quiz_count=quiz_count)
+    writer = MockWriter() if mock else QwenWriter(client, records, quiz_count=quiz_count, exercise_count=exercise_count)
     plan = build_study_plan(to_api_items(records, result.source), profile, writer)
 
     plan.warnings.insert(0, f"Research status: {result.status} (revision {result.source.revision or 'n/a'})")
@@ -59,12 +61,20 @@ def main(argv: list[str] | None = None) -> int:
     ap.add_argument("--repository"); ap.add_argument("--doc-url", action="append", default=[])
     ap.add_argument("--keep-internals", action="store_true", help="do not filter private/internal APIs")
     ap.add_argument("--quiz-count", type=int, default=6, help="quiz questions per API (default 6)")
+    ap.add_argument("--exercise-count", type=int, default=3,
+                    help="coding exercises per API, levels 1-5 easy->hard (default 3; 0 = none)")
     ap.add_argument("--docs-base-url", default="", help="e.g. https://pandas.pydata.org/pandas-docs/version/2.2.2/")
     ap.add_argument("--trusted-host", action="append", default=[], help="e.g. pandas.pydata.org")
     ap.add_argument("--mock", action="store_true", help="skip the LLM (use placeholder lessons)")
     ap.add_argument("--check-api", action="store_true", help="only test the FIT API and exit")
+    ap.add_argument("--slot", action="append", default=[], metavar="SLOT",
+                    help='free weekly time slot, repeatable: "Thứ 3 19:00-21:00" or "Thứ 5,Tối,19:00,21:00"')
+    ap.add_argument("--timetable-out", default="", help="timetable JSON path (default: <out>_timetable.json)")
     ap.add_argument("-o", "--out", default="plan.json")
     a = ap.parse_args(argv)
+    for stream in (sys.stdout, sys.stderr):          # Windows consoles default to cp1252: keep Vietnamese readable
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(encoding="utf-8")
 
     if a.check_api:
         problem = make_client().preflight()
@@ -73,12 +83,24 @@ def main(argv: list[str] | None = None) -> int:
     if not (a.library and a.language and a.version):
         ap.error("library, language and --version are required")
 
+    try:
+        slots = [TimeSlotDetail.parse(t) for t in a.slot]
+    except ValueError as e:
+        ap.error(str(e))
     prof = LearnerProfile(a.library, a.version, a.level, a.days, a.minutes)
-    plan, res = run(a.library, a.language, prof, keep_internals=a.keep_internals, mock=a.mock, quiz_count=a.quiz_count,
+    plan, res = run(a.library, a.language, prof, keep_internals=a.keep_internals, mock=a.mock, quiz_count=a.quiz_count, exercise_count=a.exercise_count,
                     docs_base_url=a.docs_base_url, trusted_doc_hosts=tuple(a.trusted_host),
                     repository=a.repository, official_doc_urls=tuple(a.doc_url))
     with open(a.out, "w", encoding="utf-8") as f:
         f.write(plan.to_json())
     res.export(a.out.replace(".json", "_research.json"))
     print(f"{len(plan.chapters)} chapters -> {a.out}; {len(plan.warnings)} warnings")
+
+    if slots:                                        # group 3b: lay the plan onto the learner's free time
+        table = ScheduleScheduler(UserAvailability(slots)).generate_timetable(plan, planned_days=prof.days)
+        table.display()
+        tt_path = a.timetable_out or a.out.replace(".json", "_timetable.json")
+        with open(tt_path, "w", encoding="utf-8") as f:
+            json.dump(table.to_dict(), f, ensure_ascii=False, indent=2)
+        print(f"timetable -> {tt_path}")
     return 0
