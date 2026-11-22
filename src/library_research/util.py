@@ -109,3 +109,86 @@ def safe_read_text(path: Path, root: Optional[Path] = None, limit: int = 2_000_0
         return path.read_text(encoding="utf-8", errors="replace")
     except OSError:
         return ""
+
+
+# ---------------------------------------------------------------------------------------------- TOML
+try:  # Python 3.11+
+    import tomllib as _tomllib
+except ImportError:  # pragma: no cover - Python 3.9 / 3.10
+    _tomllib = None
+
+_TOML_KEY = re.compile(r'^\s*("[^"]+"|\'[^\']+\'|[A-Za-z0-9_\-.]+)\s*=\s*(.*)$')
+
+
+def _toml_value(raw: str):
+    raw = raw.strip()
+    if raw[:3] in ('"""', "'''"):
+        return raw[3:].split(raw[:3])[0]
+    if raw[:1] in ('"', "'"):
+        q = raw[0]
+        m = re.match(rf"{q}((?:\\.|[^{q}\\])*){q}", raw)
+        return m.group(1).encode().decode("unicode_escape") if m and q == '"' else (m.group(1) if m else "")
+    if raw.startswith("["):
+        return [_toml_value(x) for x in re.findall(r'"(?:\\.|[^"\\])*"|\'[^\']*\'|[^,\[\]\s]+', raw[1:raw.rfind("]")])
+                if x.strip()]
+    if raw.startswith("{"):
+        out = {}
+        for part in re.findall(r'([\w\-."]+)\s*=\s*("(?:\\.|[^"\\])*"|\'[^\']*\'|[^,}]+)', raw):
+            out[part[0].strip('"')] = _toml_value(part[1])
+        return out
+    raw = raw.split("#", 1)[0].strip()
+    if raw in ("true", "false"):
+        return raw == "true"
+    try:
+        return int(raw) if re.fullmatch(r"[+-]?\d+", raw) else float(raw)
+    except ValueError:
+        return raw
+
+
+def load_toml(text: str) -> dict:
+    """tomllib when available; otherwise a small reader for the parts of pyproject.toml / Cargo.toml research needs
+    (tables, strings, numbers, booleans, string arrays even over several lines, simple inline tables)."""
+    if not text:
+        return {}
+    if _tomllib is not None:
+        try:
+            return _tomllib.loads(text)
+        except ValueError:
+            return {}
+    data: dict = {}
+    table = data
+    lines = text.splitlines()
+    i = 0
+    while i < len(lines):
+        line = lines[i].strip()
+        i += 1
+        if not line or line.startswith("#"):
+            continue
+        h = re.match(r"^\[\[?\s*([^\]]+?)\s*\]\]?\s*(#.*)?$", line)
+        if h:
+            table = data
+            for part in [p.strip().strip('"') for p in h.group(1).split(".")]:
+                nxt = table.setdefault(part, {})
+                table = nxt if isinstance(nxt, dict) else {}
+            continue
+        m = _TOML_KEY.match(line)
+        if not m:
+            continue
+        key, raw = m.group(1).strip("\"'"), m.group(2)
+        if raw.lstrip().startswith("[") and raw.count("[") > raw.count("]"):
+            while i < len(lines) and raw.count("[") > raw.count("]"):     # a multi-line array
+                raw += " " + lines[i].split("#", 1)[0].strip()
+                i += 1
+        if raw.lstrip()[:3] in ('"""', "'''") and raw.count(raw.lstrip()[:3]) < 2:
+            q = raw.lstrip()[:3]
+            while i < len(lines) and q not in lines[i]:
+                raw += "\n" + lines[i]
+                i += 1
+            raw += "\n" + (lines[i] if i < len(lines) else "")
+            i += 1
+        target = table
+        parts = key.split(".")
+        for part in parts[:-1]:
+            target = target.setdefault(part, {})
+        target[parts[-1]] = _toml_value(raw)
+    return data

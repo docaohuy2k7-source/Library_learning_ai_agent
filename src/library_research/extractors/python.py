@@ -30,6 +30,9 @@ from .base import FunctionExtractor
 from .python_surface import ModuleGraph, dunder_all, flatten
 
 
+DOC_LIMIT = 2500   # characters of each docstring kept for lecture material
+
+
 class PythonExtractor(FunctionExtractor):
     language = "python"
     SKIP_FILES = re.compile(r"^(test_.*|.*_test|conftest|setup)\.py$")
@@ -197,7 +200,8 @@ class PythonExtractor(FunctionExtractor):
             scoped = f"{enclosing[0]}.{node.name}" if enclosing else node.name
             exported, export_ev = (enclosing[1], enclosing[2]) if enclosing else self._export_status(ctx, node.name)
             common = dict(parent=enclosing[0] if enclosing else "", source_path=rel, source_line=node.lineno,
-                          purpose=purpose, purpose_origin="docstring" if doc else "", exported=exported,
+                          purpose=purpose, purpose_origin="docstring" if doc else "", doc=doc[:DOC_LIMIT],
+                          exported=exported,
                           export_evidence=export_ev, deprecated=self._deprecated(node, doc, decos),
                           confidence=round(0.45 + (0.3 if doc else 0) + (0.1 if exported else 0), 2))
             if isinstance(node, ast.ClassDef):

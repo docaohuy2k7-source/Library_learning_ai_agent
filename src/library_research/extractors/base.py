@@ -78,6 +78,7 @@ class FunctionExtractor:
             if not cls.parameters or len(r.parameters) < len(cls.parameters):
                 cls.parameters = r.parameters
             cls.evidence.extend(e for e in r.evidence[:1] if e not in cls.evidence)
-            if not cls.purpose and r.purpose:
-                cls.purpose, cls.purpose_origin = r.purpose, r.purpose_origin
+            if not cls.purpose and r.purpose and not re.match(
+                    r"(?i)(constructs|creates|initiali[sz]es|instantiates|default|copy|move)\b", r.purpose):
+                cls.purpose, cls.purpose_origin = r.purpose, r.purpose_origin   # "Constructs ..." is not the class
         return out

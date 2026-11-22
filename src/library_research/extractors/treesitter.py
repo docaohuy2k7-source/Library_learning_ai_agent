@@ -13,6 +13,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Optional
 
+from . import comments as cmt
+from .doccomments import tidy
 from ..models import ApiRecord, SourceSet
 from ..util import IGNORED_DIRS, iter_files
 from .base import FunctionExtractor
@@ -33,8 +35,11 @@ def squash(s: str) -> str:
 def leading_comment(anchor: Any) -> tuple[str, str]:
     """(first descriptive line, full raw text) of the comment block directly above `anchor`."""
     block, cur, prev = [], anchor, anchor.prev_sibling
-    while prev is not None and prev.type in ("comment", "line_comment", "block_comment") \
-            and cur.start_point[0] - prev.end_point[0] <= 1:
+    while prev is not None and prev.type in ("comment", "line_comment", "block_comment"):
+        gap = cur.start_point[0] - prev.end_point[0]
+        doc = node_text(prev).lstrip().startswith(("/**", "///", "//!", "/*!"))
+        if gap > 1 and not (doc and gap <= 2 and cur is anchor):   # a doc comment may sit one blank line above
+            break
         block.insert(0, node_text(prev))
         cur, prev = prev, prev.prev_sibling
     raw = "\n".join(block)
@@ -95,6 +100,7 @@ class FileState:
     export_evidence: str
     extra: dict = field(default_factory=dict)
     obsolete_depth: int = 0          # > 0 while inside an "obsolete/deprecated" preprocessor block
+    pending: list = field(default_factory=list)   # declarations whose comment is chosen once the file is read
 
 
 class TreeSitterExtractor(FunctionExtractor):
@@ -157,6 +163,7 @@ class TreeSitterExtractor(FunctionExtractor):
         for path, data, tree in parsed:
             st = FileState(doc_set, path, data, records, seen, self.default_export_evidence(used_fallback), extra)
             self.extract_file(tree.root_node, st)
+            self.describe(tree.root_node, st)
         return self.fold_constructors(records)
 
     def _files(self, root: Path) -> tuple[list[Path], bool]:
@@ -182,20 +189,47 @@ class TreeSitterExtractor(FunctionExtractor):
     def add(self, st: FileState, module: str, name: str, kind: str, node: Any, anchor: Any, *, signature: str = "",
             params: Optional[list[str]] = None, ret: str = "", parent: str = "", header: str = "",
             export_evidence: Optional[str] = None) -> None:
+        """Record a declaration; its comment is chosen in describe(), once every declaration of the file is
+        known (a comment may only describe one of them; see comments.py)."""
         key = (module, name, signature)
         if key in st.seen:
             return
         st.seen.add(key)
-        comment, raw = leading_comment(anchor)
         ev = st.export_evidence if export_evidence is None else export_evidence
         rel = self.rel(st.doc_set, st.path)
         line = node.start_point[0] + 1
         exported = bool(ev)
-        st.records.append(self.build(
+        rec = self.build(
             st.doc_set, module, name, kind=kind, signature=signature, parameters=params or [], return_type=ret,
-            purpose=comment, purpose_origin="source_comment" if comment else "", parent=parent,
-            prerequisites=[parent] if parent and kind != "constructor" else [],
-            deprecated=bool(DEPRECATED_RE.search(header + "\n" + raw)) or st.obsolete_depth > 0,
+            parent=parent, prerequisites=[parent] if parent and kind != "constructor" else [],
+            deprecated=bool(DEPRECATED_RE.search(header)) or st.obsolete_depth > 0,
             exported=exported, export_evidence=ev, source_path=rel, source_line=line,
-            evidence=self.code_evidence(squash(signature or name)[:200], rel, line, comment, "source_comment"),
-            confidence=round(0.4 + (0.15 if comment else 0) + (0.1 if exported else 0), 2)))
+            evidence=self.code_evidence(squash(signature or name)[:200], rel, line, "", "source_comment"),
+            confidence=round(0.4 + (0.1 if exported else 0), 2))
+        st.records.append(rec)
+        start = min(anchor.start_point[0], node.start_point[0])
+        end = max(anchor.end_point[0], node.end_point[0])
+        body = node.child_by_field_name("body")
+        if body is not None and body.end_point[0] > body.start_point[0]:
+            # a definition: only a comment on its signature lines describes it (`struct X {  // comment`),
+            # never one on its closing brace (`}  // namespace`, `}  // function`)
+            rows: tuple[int, ...] = tuple(range(start, body.start_point[0] + 1))
+        else:
+            rows = (end,)
+        st.pending.append(cmt.Pending(rec, start, end, min(anchor.start_byte, node.start_byte), rows, header))
+
+    def describe(self, root: Any, st: FileState) -> None:
+        cmt.assign(root, st.source, st.pending)
+        for p in st.pending:
+            r = p.record
+            if not p.assigned:
+                continue
+            purpose = tidy(cmt.purpose_line(p.assigned))
+            r.purpose, r.purpose_origin = purpose, "source_comment" if purpose else ""
+            r.doc = cmt.clean(p.assigned)[:2500]
+            r.doc_confidence = p.score
+            r.deprecated = r.deprecated or bool(DEPRECATED_RE.search(p.assigned))
+            r.confidence = round(r.confidence + (0.15 if purpose else 0), 2)
+            if purpose:
+                r.evidence += self.code_evidence("", r.source_path, r.source_line, purpose, "source_comment")[1:]
+        st.pending = []
