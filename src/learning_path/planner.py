@@ -1,14 +1,15 @@
-"""Nhóm 3 - Xây dựng lộ trình học.
+"""Các khối dùng chung của lộ trình học: ApiItem, LearnerProfile, Lesson, chọn/sắp xếp/chia thời gian.
 
-Luồng: ApiItem (từ nhóm 2) + LearnerProfile -> chọn & sắp xếp -> chia chương
--> chia thời gian -> sinh nội dung bài học (LLM) -> StudyPlan (JSON cho nhóm 1 và 4).
+Luồng MỚI (xem outline.py và course/):
+  ApiItem (từ research) -> chọn & sắp xếp -> chia chương/bài -> CourseOutline (khung, cho MENTOR chỉnh sửa)
+  ... người học bắt đầu một bài -> LessonWriter.write(...) sinh nội dung ĐÚNG bài đó.
+File này không còn dựng cả khóa kèm nội dung một lần.
 """
 from __future__ import annotations
 
-import json
-from dataclasses import dataclass, field, asdict
+from dataclasses import dataclass, field
 from graphlib import TopologicalSorter
-from typing import Protocol
+from typing import Optional, Protocol
 
 
 # ---------- 1. Cấu trúc dữ liệu (chốt schema này với cả nhóm) ----------
@@ -47,29 +48,6 @@ class Lesson:
     sources: list[str] = field(default_factory=list)
 
 
-@dataclass
-class Chapter:
-    id: str
-    title: str
-    lessons: list[Lesson]
-
-    @property
-    def minutes(self) -> int:
-        return sum(l.minutes for l in self.lessons)
-
-
-@dataclass
-class StudyPlan:
-    library: str
-    version: str
-    chapters: list[Chapter]
-    project_minutes: int
-    warnings: list[str] = field(default_factory=list)  # ràng buộc Transparency
-
-    def to_json(self) -> str:
-        return json.dumps(asdict(self), ensure_ascii=False, indent=2)
-
-
 # ---------- 2. Chọn API và sắp thứ tự theo phụ thuộc ----------
 
 def select_items(items: list[ApiItem], profile: LearnerProfile,
@@ -83,7 +61,7 @@ def select_items(items: list[ApiItem], profile: LearnerProfile,
     # Nếu vẫn quá nhiều, bỏ dần mục không thiết yếu khó nhất
     rank = {id(i): n for n, i in enumerate(items)}                 # thứ tự từ research = độ quan trọng
     kept.sort(key=lambda i: (i.essential, -i.difficulty, -rank[id(i)]))
-    while len(kept) * base_min_per_api > budget_min and not kept[0].essential:
+    while kept and len(kept) * base_min_per_api > budget_min and not kept[0].essential:
         dropped = kept.pop(0)
         warnings.append(f"Bỏ '{dropped.name}' do không đủ thời gian.")
     kept.sort(key=lambda i: rank[id(i)])
@@ -126,12 +104,17 @@ def allocate_minutes(group: list[ApiItem], pool_per_unit: float) -> int:
 # ---------- 4. Sinh nội dung (LLM) - cắm client thật vào đây ----------
 
 class LessonWriter(Protocol):
-    def write(self, group: list[ApiItem], profile: LearnerProfile) -> dict: ...
+    """Sinh nội dung MỘT bài. `extra` = ngữ cảnh theo người học/bài (mục tiêu, ghi chú mentor, điểm yếu...),
+    `contexts` = căn cứ research theo tên API (course.api_context). Trả dict explanation/code_example/quiz/exercises."""
+    def write(self, group: list[ApiItem], profile: LearnerProfile, extra: str = "",
+              contexts: Optional[dict] = None) -> dict: ...
 
 
 class MockWriter:
     """Dùng để test pipeline khi chưa có LLM. Luôn để verified=False."""
-    def write(self, group, profile):
+    source = "mock"
+
+    def write(self, group, profile, extra="", contexts=None):
         return {
             "explanation": "TODO: " + "; ".join(g.summary for g in group),
             "code_example": "# TODO: LLM sinh code, nhóm 4 sẽ chạy kiểm chứng\n",
@@ -147,67 +130,3 @@ Chỉ dùng thông tin trong TÀI LIỆU dưới đây, không bịa hàm/tham s
 API cần dạy: {apis}
 TÀI LIỆU: {docs}
 Trả về JSON: {{"explanation": str, "code_example": str, "quiz": [{{"q": str, "answer": str, "level": int}}], "exercises": [{{"title": str, "level": int, "instructions": str, "starter_code": str, "solution": str}}]}}"""
-
-
-# ---------- 5. Ráp thành StudyPlan ----------
-
-def build_study_plan(items: list[ApiItem], profile: LearnerProfile,
-                     writer: LessonWriter, project_ratio: float = 0.2) -> StudyPlan:
-    total = profile.days * profile.minutes_per_day
-    project_min = round(total * project_ratio)          # dành cho mini-project
-    learn_budget = total - project_min
-
-    kept, warnings = select_items(items, profile, learn_budget)
-    chapters_groups = build_chapters(order_items(kept))
-
-    units = sum(1 + 0.25 * (i.difficulty - 1) for ch in chapters_groups for g in ch for i in g)
-    pool_per_unit = learn_budget / units if units else 0
-
-    chapters: list[Chapter] = []
-    for ci, ch in enumerate(chapters_groups, 1):
-        lessons = []
-        for li, group in enumerate(ch, 1):
-            content = writer.write(group, profile)
-            lessons.append(Lesson(
-                id=f"C{ci}L{li}",
-                title=" + ".join(g.name.split(".")[-1] for g in group),
-                api_names=[g.name for g in group],
-                minutes=allocate_minutes(group, pool_per_unit),
-                sources=[g.source_url for g in group if g.source_url],
-                **content,
-            ))
-        chapters.append(Chapter(id=f"C{ci}", title=ch[0][0].topic, lessons=lessons))
-
-    plan = StudyPlan(profile.library, profile.version, chapters, project_min, warnings)
-    check_coverage(plan, kept, warnings)
-    return plan
-
-
-def check_coverage(plan: StudyPlan, items: list[ApiItem], warnings: list[str]) -> None:
-    """Mỗi API phải có >=1 bài học và >=1 câu quiz (Mục 4.2.2)."""
-    for it in items:
-        lessons = [l for c in plan.chapters for l in c.lessons if it.name in l.api_names]
-        if not lessons:
-            warnings.append(f"'{it.name}' chưa có bài học.")
-        elif not any(l.quiz for l in lessons):
-            warnings.append(f"'{it.name}' chưa có câu quiz.")
-        elif not any(l.exercises for l in lessons):
-            warnings.append(f"'{it.name}' chưa có bài tập coding.")
-
-
-if __name__ == "__main__":
-    demo = [
-        ApiItem("pandas.read_csv", "Đọc file CSV thành DataFrame", "Loading data", 1, source_url="https://pandas.pydata.org/docs/"),
-        ApiItem("pandas.DataFrame", "Bảng dữ liệu 2 chiều", "Core objects", 1),
-        ApiItem("DataFrame.head", "Xem vài dòng đầu", "Core objects", 1, requires=["pandas.DataFrame"]),
-        ApiItem("DataFrame.loc", "Chọn dòng/cột theo nhãn", "Selecting data", 2, requires=["pandas.DataFrame"]),
-        ApiItem("DataFrame.groupby", "Gom nhóm và tổng hợp", "Aggregation", 3, requires=["DataFrame.loc"]),
-        ApiItem("DataFrame.merge", "Nối hai bảng", "Combining data", 4, essential=False, requires=["pandas.DataFrame"]),
-    ]
-    prof = LearnerProfile("pandas", "2.2", "beginner", days=14, minutes_per_day=60)
-    plan = build_study_plan(demo, prof, MockWriter())
-    for c in plan.chapters:
-        print(f"{c.id} {c.title} ({c.minutes}')")
-        for l in c.lessons:
-            print(f"   {l.id} {l.title} - {l.minutes}' - {l.api_names}")
-    print("Mini-project:", plan.project_minutes, "phút | Cảnh báo:", plan.warnings)

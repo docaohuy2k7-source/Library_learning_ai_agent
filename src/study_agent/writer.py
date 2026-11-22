@@ -7,7 +7,6 @@ import re
 from learning_path import ApiItem, LearnerProfile, LESSON_PROMPT
 
 from .fit_client import ApiError, FitClient
-from .research_api import ApiRecord
 
 
 def parse_json_reply(text: str) -> dict:
@@ -114,40 +113,49 @@ def normalize_lesson(out: dict, min_quiz: int = 1, min_exercises: int = 0) -> di
 
 # ---------- 3. LessonWriter backed by Qwen, grounded in research evidence ----------
 
+def _get(obj, key, default=""):
+    """ApiContext (dataclass) hoặc dict đều đọc được."""
+    return obj.get(key, default) if isinstance(obj, dict) else getattr(obj, key, default)
+
+
 class QwenWriter:
-    def __init__(self, client: FitClient, records: list[ApiRecord],
-                 language: str = "Vietnamese", retries: int = 2, quiz_count: int = 6,
+    """LessonWriter dùng Qwen. Sinh MỘT bài mỗi lần gọi, dựa trên căn cứ (ApiContext) lưu trong khóa học.
+
+    Một instance dùng được cho nhiều bài/nhiều người học: `failures` tích lũy, còn `fatal` chỉ phản ánh LẦN GỌI GẦN NHẤT
+    (lỗi 401 hôm nay không được chặn mọi bài về sau)."""
+
+    source = "llm"
+
+    def __init__(self, client: FitClient, language: str = "Vietnamese", retries: int = 2, quiz_count: int = 6,
                  exercise_count: int = 3):
         self.client, self.retries, self.language = client, retries, language
         self.quiz_count = max(1, quiz_count)
         self.exercise_count = max(0, exercise_count)
-        self.by_name = {r.qualified_name: r for r in records}
         self.failures: list[str] = []
-        self.fatal: str | None = None          # once set, stop calling the API
+        self.fatal: str | None = None
 
-    def _docs(self, group: list[ApiItem]) -> str:
+    @staticmethod
+    def _docs(group: list[ApiItem], contexts: dict | None) -> str:
         chunks = []
         for it in group:
-            r = self.by_name.get(it.name)
-            if r is None:
+            ctx = (contexts or {}).get(it.name)
+            if ctx is None:
+                chunks.append(f"### {it.name}\n- (tóm tắt) {it.summary}")      # không có căn cứ: chỉ có tóm tắt từ lộ trình
                 continue
-            lines = [f"### {r.qualified_name}  [{r.kind}]", f"Signature: {r.signature}"]
-            seen = set()
-            for e in r.evidence:
-                if e.excerpt and e.excerpt not in seen and e.source_type != "declaration":
-                    seen.add(e.excerpt)
-                    lines.append(f"- ({e.source_type}) {e.excerpt}")
-            for e in r.examples:
-                lines.append(f"- (usage in {e.source_path}:{e.line}) {e.excerpt}")
+            lines = [f"### {_get(ctx, 'name') or it.name}  [{_get(ctx, 'kind')}]", f"Signature: {_get(ctx, 'signature')}"]
+            for e in _get(ctx, "excerpts", []):
+                lines.append(f"- ({e.get('source_type', 'docs')}) {e.get('excerpt', '')}")
+            for e in _get(ctx, "examples", []):
+                lines.append(f"- (usage in {e.get('path', '')}:{e.get('line', '')}) {e.get('excerpt', '')}")
             chunks.append("\n".join(lines))
         return "\n\n".join(chunks)[:6000]
 
     @staticmethod
     def _fallback(group: list[ApiItem]) -> dict:
+        """Chỉ để không vỡ giao diện khi LLM lỗi. Service đánh dấu degraded và cho người học sinh lại."""
         return {"explanation": "TODO: " + "; ".join(g.summary for g in group),
                 "code_example": "# TODO: lesson generation failed\n",
-                "quiz": [{"q": f"{g.name} dùng để làm gì?", "answer": g.summary, "level": 1} for g in group],
-                "exercises": []}
+                "quiz": [], "exercises": []}
 
     def _extra_instructions(self, n_apis: int) -> str:
         n = self.quiz_count * max(1, n_apis)
@@ -179,13 +187,15 @@ class QwenWriter:
                 "\"solution\": str, \"hint\": str, \"expected_output\": str (nếu có)}.")
         return text + "\nChỉ trả về JSON, không thêm chữ nào ngoài JSON."
 
-    def write(self, group: list[ApiItem], profile: LearnerProfile) -> dict:
-        if self.fatal:                         # don't hammer a server that rejects us
-            return self._fallback(group)
+    def write(self, group: list[ApiItem], profile: LearnerProfile, extra: str = "",
+              contexts: dict | None = None) -> dict:
+        self.fatal = None
         prompt = LESSON_PROMPT.format(
             level=profile.level, library=profile.library, version=profile.version,
-            apis=", ".join(g.name for g in group), docs=self._docs(group),
-        ) + self._extra_instructions(len(group))
+            apis=", ".join(g.name for g in group), docs=self._docs(group, contexts))
+        if extra.strip():
+            prompt += "\n\nBỐI CẢNH CỦA KHÓA VÀ NGƯỜI HỌC (làm theo, nhưng KHÔNG dùng để bịa API ngoài TÀI LIỆU):\n" + extra.strip()
+        prompt += self._extra_instructions(len(group))
         last_err = ""
         for _ in range(self.retries + 1):
             raw = ""

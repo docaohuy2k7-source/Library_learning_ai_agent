@@ -1,106 +1,160 @@
-"""Wiring: research -> adapter -> planner(+writer) -> plan.json.   Run: python -m study_agent ..."""
+"""CLI điều khiển agent theo hai vai trò. Mọi kết quả in ra JSON; dữ liệu phức tạp truyền bằng file JSON.
+
+  MENTOR  python -m study_agent --store data mentor create --user m1 --title "Pandas cơ bản" --library pandas --language python --version 2.2.2
+          ... material | env | project | roadmap | edit | review | publish | dashboard | show
+  LEARNER python -m study_agent --store data learner join --user l1 --code ABC123
+          ... overview | start | regenerate | quiz | project | submit | timetable
+
+Cần FIT_API_KEY cho bước AI (roadmap có LLM đặt tên, learner start/regenerate). Thêm --mock để chạy không LLM.
+"""
 from __future__ import annotations
 
 import argparse
 import json
 import sys
+from pathlib import Path
 
-from learning_path import (LearnerProfile, MockWriter, ScheduleScheduler, StudyPlan, TimeSlotDetail,
-                           UserAvailability, build_study_plan)
+from course import (CourseError, CourseStore, EnvSetup, LearnerService, LessonGenerator, MentorService, MiniProject,
+                    NotFound, NotReady, Role, User)
+from course.serde import from_dict, to_dict
+from learning_path import MockWriter
+from learning_path.feedback import HttpSandbox, LLMWriter
+from learning_path.feedback import MockWriter as MockFeedbackWriter
 
-from .adapter import is_user_facing, to_api_items
 from .fit_client import make_client
-from .research_api import LibraryResearcher, ResearchResult
+from .roadmap import RoadmapGenerator
 from .writer import QwenWriter
 
 
-def run(library: str, language: str, profile: LearnerProfile, keep_internals: bool = False,
-        mock: bool = False, quiz_count: int = 6, exercise_count: int = 3, **research_kw) -> tuple[StudyPlan, ResearchResult]:
-    client = None
-    if not mock:
-        client = make_client()
-        problem = client.preflight()           # fail BEFORE the slow research step
-        if problem:
-            sys.exit(f"FIT API check failed:\n{problem}\n\n"
-                     "If the server is down, add --mock to build the plan without the LLM.")
+def _json(path: str):
+    return json.loads(Path(path).read_text(encoding="utf-8"))
 
-    budget_apis = max(5, int(profile.days * profile.minutes_per_day * 0.8 / 20))
-    result = LibraryResearcher().research(library, language, version=profile.version,
-                                          limit=budget_apis * (1 if keep_internals else 4), **research_kw)
-    records = result.records if keep_internals else [r for r in result.records if is_user_facing(r)]
-    records = records[:budget_apis]
 
-    writer = MockWriter() if mock else QwenWriter(client, records, quiz_count=quiz_count, exercise_count=exercise_count)
-    plan = build_study_plan(to_api_items(records, result.source), profile, writer)
+def _out(obj) -> None:
+    print(json.dumps(to_dict(obj), ensure_ascii=False, indent=2))
 
-    plan.warnings.insert(0, f"Research status: {result.status} (revision {result.source.revision or 'n/a'})")
-    lazy = [l.message.split(" defines")[0] for l in result.limitations
-            if l.code == "unsupported_feature" and "module-level __getattr__" in l.message]
-    if lazy:   # one summary line instead of one warning per module
-        plan.warnings.append(f"[info] {len(lazy)} modules export names lazily (module-level __getattr__) "
-                             f"and are only partly visible to static analysis: {', '.join(lazy)}")
-    plan.warnings += [f"[{l.severity}] {l.code}: {l.message}" for l in result.limitations
-                      if l.severity in ("error", "warning")
-                      and not (l.code == "unsupported_feature" and "module-level __getattr__" in l.message)]
-    if mock:
-        plan.warnings.append("MOCK MODE: explanations/code/quizzes are placeholders, not LLM output.")
-    else:
-        if writer.fatal:
-            plan.warnings.append(f"LLM disabled after fatal error: {writer.fatal}")
-        plan.warnings += writer.failures
-    return plan, result
+
+def _parser() -> argparse.ArgumentParser:
+    ap = argparse.ArgumentParser(prog="study_agent")
+    ap.add_argument("--store", default="data", help="thư mục lưu khóa học và ghi danh")
+    ap.add_argument("--mock", action="store_true", help="không gọi LLM (nội dung giữ chỗ)")
+    roles = ap.add_subparsers(dest="role", required=True)
+
+    m = roles.add_parser("mentor").add_subparsers(dest="cmd", required=True)
+    def mc(name, *args):
+        p = m.add_parser(name)
+        p.add_argument("--user", required=True)
+        for a in args:
+            p.add_argument(*a[0], **a[1])
+        return p
+    cid = (("--course",), {"required": True})
+    mc("create", (("--title",), {"required": True}), (("--library",), {"required": True}),
+       (("--language",), {"required": True}), (("--version",), {"required": True}),
+       (("--level",), {"default": "beginner"}), (("--minutes",), {"type": int, "default": 840}),
+       (("--repository",), {"default": ""}), (("--description",), {"default": ""}))
+    mc("material", cid, (("--kind",), {"required": True}), (("--title",), {"required": True}),
+       (("--url",), {"default": ""}), (("--note",), {"default": ""}))
+    mc("env", cid, (("--file",), {"required": True, "help": "JSON EnvSetup"}))
+    mc("project", cid, (("--file",), {"required": True, "help": "JSON MiniProject (có test_cases)"}))
+    mc("roadmap", cid, (("--overwrite",), {"action": "store_true"}))
+    mc("edit", cid, (("--ops",), {"required": True, "help": "JSON danh sách thao tác chỉnh lộ trình"}))
+    mc("review", cid)
+    mc("check-tests", cid, (("--sandbox-url",), {"required": True}))
+    mc("publish", cid)
+    mc("dashboard", cid)
+    mc("show", cid)
+    mc("list")
+
+    l = roles.add_parser("learner").add_subparsers(dest="cmd", required=True)
+    def lc(name, *args):
+        p = l.add_parser(name)
+        p.add_argument("--user", required=True)
+        for a in args:
+            p.add_argument(*a[0], **a[1])
+        return p
+    enr = (("--enrollment",), {"required": True})
+    lc("join", (("--code",), {"required": True}), (("--level",), {"default": "beginner"}),
+       (("--days",), {"type": int, "default": 14}), (("--minutes-per-day",), {"type": int, "default": 60}))
+    lc("overview", enr)
+    lc("start", enr, (("--lesson",), {"required": True}))
+    lc("regenerate", enr, (("--lesson",), {"required": True}))
+    lc("quiz", enr, (("--lesson",), {"required": True}), (("--answers",), {"required": True, "help": 'JSON {"0":["A"],"1":["B","A"]}'}))
+    lc("project", enr)
+    lc("submit", enr, (("--code-file",), {"required": True}), (("--sandbox-url",), {"required": True}),
+       (("--hint-level",), {"type": int, "default": 1}))
+    lc("timetable", enr, (("--slot",), {"action": "append", "required": True, "help": '"Thứ 3 19:00-21:00"'}))
+    return ap
+
+
+def _lesson_writer(mock: bool):
+    return MockWriter() if mock else QwenWriter(make_client())
+
+
+def _feedback_writer(mock: bool):
+    return MockFeedbackWriter() if mock else LLMWriter(make_client().chat)
 
 
 def main(argv: list[str] | None = None) -> int:
-    ap = argparse.ArgumentParser()
-    ap.add_argument("library", nargs="?"); ap.add_argument("language", nargs="?")
-    ap.add_argument("--version")
-    ap.add_argument("--level", default="beginner")
-    ap.add_argument("--days", type=int, default=14)
-    ap.add_argument("--minutes", type=int, default=60)
-    ap.add_argument("--repository"); ap.add_argument("--doc-url", action="append", default=[])
-    ap.add_argument("--keep-internals", action="store_true", help="do not filter private/internal APIs")
-    ap.add_argument("--quiz-count", type=int, default=6, help="quiz questions per API (default 6)")
-    ap.add_argument("--exercise-count", type=int, default=3,
-                    help="coding exercises per API, levels 1-5 easy->hard (default 3; 0 = none)")
-    ap.add_argument("--docs-base-url", default="", help="e.g. https://pandas.pydata.org/pandas-docs/version/2.2.2/")
-    ap.add_argument("--trusted-host", action="append", default=[], help="e.g. pandas.pydata.org")
-    ap.add_argument("--mock", action="store_true", help="skip the LLM (use placeholder lessons)")
-    ap.add_argument("--check-api", action="store_true", help="only test the FIT API and exit")
-    ap.add_argument("--slot", action="append", default=[], metavar="SLOT",
-                    help='free weekly time slot, repeatable: "Thứ 3 19:00-21:00" or "Thứ 5,Tối,19:00,21:00"')
-    ap.add_argument("--timetable-out", default="", help="timetable JSON path (default: <out>_timetable.json)")
-    ap.add_argument("-o", "--out", default="plan.json")
-    a = ap.parse_args(argv)
-    for stream in (sys.stdout, sys.stderr):          # Windows consoles default to cp1252: keep Vietnamese readable
+    for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
-
-    if a.check_api:
-        problem = make_client().preflight()
-        print(f"FAILED:\n{problem}" if problem else "FIT API OK")
-        return 1 if problem else 0
-    if not (a.library and a.language and a.version):
-        ap.error("library, language and --version are required")
-
+    a = _parser().parse_args(argv)
+    store = CourseStore(a.store)
     try:
-        slots = [TimeSlotDetail.parse(t) for t in a.slot]
-    except ValueError as e:
-        ap.error(str(e))
-    prof = LearnerProfile(a.library, a.version, a.level, a.days, a.minutes)
-    plan, res = run(a.library, a.language, prof, keep_internals=a.keep_internals, mock=a.mock, quiz_count=a.quiz_count, exercise_count=a.exercise_count,
-                    docs_base_url=a.docs_base_url, trusted_doc_hosts=tuple(a.trusted_host),
-                    repository=a.repository, official_doc_urls=tuple(a.doc_url))
-    with open(a.out, "w", encoding="utf-8") as f:
-        f.write(plan.to_json())
-    res.export(a.out.replace(".json", "_research.json"))
-    print(f"{len(plan.chapters)} chapters -> {a.out}; {len(plan.warnings)} warnings")
-
-    if slots:                                        # group 3b: lay the plan onto the learner's free time
-        table = ScheduleScheduler(UserAvailability(slots)).generate_timetable(plan, planned_days=prof.days)
-        table.display()
-        tt_path = a.timetable_out or a.out.replace(".json", "_timetable.json")
-        with open(tt_path, "w", encoding="utf-8") as f:
-            json.dump(table.to_dict(), f, ensure_ascii=False, indent=2)
-        print(f"timetable -> {tt_path}")
+        if a.role == "mentor":
+            ms = MentorService(store, User(a.user, a.user, Role.MENTOR))
+            if a.cmd == "create":
+                _out(ms.create_course(a.title, a.library, a.language, a.version, a.level, a.description, a.minutes, a.repository))
+            elif a.cmd == "material":
+                _out(ms.add_material(a.course, a.kind, a.title, a.url, a.note))
+            elif a.cmd == "env":
+                _out(ms.set_env(a.course, from_dict(EnvSetup, _json(a.file))))
+            elif a.cmd == "project":
+                _out(ms.set_mini_project(a.course, from_dict(MiniProject, _json(a.file))))
+            elif a.cmd == "roadmap":
+                gen = RoadmapGenerator(client=None if a.mock else make_client())
+                _out(ms.generate_roadmap(a.course, gen, overwrite=a.overwrite))
+            elif a.cmd == "edit":
+                _out(ms.edit_outline(a.course, _json(a.ops)))
+            elif a.cmd == "review":
+                _out(ms.review(a.course))
+            elif a.cmd == "check-tests":
+                _out(ms.validate_tests_against_reference(a.course, HttpSandbox(a.sandbox_url)))
+            elif a.cmd == "publish":
+                c = ms.publish(a.course)
+                print(json.dumps({"status": c.status, "join_code": c.join_code}, ensure_ascii=False))
+            elif a.cmd == "dashboard":
+                print(json.dumps(ms.dashboard(a.course), ensure_ascii=False, indent=2))
+            elif a.cmd == "show":
+                _out(ms.get(a.course))
+            elif a.cmd == "list":
+                print(json.dumps([{"id": c.id, "title": c.title, "status": c.status, "join_code": c.join_code}
+                                  for c in ms.list_courses()], ensure_ascii=False, indent=2))
+        else:
+            ls = LearnerService(store, User(a.user, a.user, Role.LEARNER), LessonGenerator(_lesson_writer(a.mock)))
+            if a.cmd == "join":
+                e = ls.join(a.code, a.level, a.days, a.minutes_per_day)
+                print(json.dumps({"enrollment": e.id, "course": e.course_id}, ensure_ascii=False))
+            elif a.cmd == "overview":
+                print(json.dumps(ls.overview(a.enrollment), ensure_ascii=False, indent=2))
+            elif a.cmd == "start":
+                print(json.dumps(ls.start_lesson(a.enrollment, a.lesson), ensure_ascii=False, indent=2))
+            elif a.cmd == "regenerate":
+                print(json.dumps(ls.regenerate_lesson(a.enrollment, a.lesson), ensure_ascii=False, indent=2))
+            elif a.cmd == "quiz":
+                print(json.dumps(ls.submit_quiz(a.enrollment, a.lesson, _json(a.answers)), ensure_ascii=False, indent=2))
+            elif a.cmd == "project":
+                print(json.dumps(ls.project(a.enrollment), ensure_ascii=False, indent=2))
+            elif a.cmd == "submit":
+                code = Path(a.code_file).read_text(encoding="utf-8")
+                print(json.dumps(ls.submit_project(a.enrollment, code, HttpSandbox(a.sandbox_url),
+                                                   _feedback_writer(a.mock), a.hint_level), ensure_ascii=False, indent=2))
+            elif a.cmd == "timetable":
+                ls.timetable(a.enrollment, a.slot).display()
+    except NotReady as e:
+        print(e, file=sys.stderr)
+        return 2
+    except (CourseError, NotFound, PermissionError, ValueError) as e:
+        print(f"Lỗi: {e}", file=sys.stderr)
+        return 1
     return 0
