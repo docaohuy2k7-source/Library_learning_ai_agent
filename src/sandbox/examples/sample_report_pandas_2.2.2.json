@@ -1,0 +1,568 @@
+{
+  "library": "pandas",
+  "version": "2.2.2",
+  "environment": {
+    "checked": true,
+    "library": "pandas",
+    "required": "2.2.2",
+    "installed": "2.2.2",
+    "ok": true
+  },
+  "lessons_total": 33,
+  "lessons_passed": 33,
+  "lessons_failed": 0,
+  "quiz_checked": 15,
+  "quiz_mismatch": 4,
+  "quiz_error": 0,
+  "items": [
+    {
+      "chapter_id": "C1",
+      "lesson_id": "C1L1",
+      "title": "Index",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.779,
+      "stdout": "Index([1, 2, 3, 4, 5], dtype='int64')\n",
+      "stderr": "",
+      "quiz_checks": [
+        {
+          "quiz_index": 5,
+          "status": "match",
+          "answer": "<class 'pandas.core.indexes.base.Index'>",
+          "actual_output": "<class 'pandas.core.indexes.base.Index'>",
+          "error": null
+        }
+      ]
+    },
+    {
+      "chapter_id": "C2",
+      "lesson_id": "C2L1",
+      "title": "MultiIndex",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.875,
+      "stdout": "Đối tượng là một MultiIndex\n",
+      "stderr": "",
+      "quiz_checks": [
+        {
+          "quiz_index": 4,
+          "status": "match",
+          "answer": "Yes",
+          "actual_output": "Yes",
+          "error": null
+        }
+      ]
+    },
+    {
+      "chapter_id": "C3",
+      "lesson_id": "C3L1",
+      "title": "CategoricalIndex",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.876,
+      "stdout": "CategoricalIndex(['a', 'b'], categories=['a', 'b'], ordered=False, dtype='category')\n",
+      "stderr": "",
+      "quiz_checks": []
+    },
+    {
+      "chapter_id": "C4",
+      "lesson_id": "C4L1",
+      "title": "ArrowDtype",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.773,
+      "stdout": "int64[pyarrow]\nTrue\n",
+      "stderr": "",
+      "quiz_checks": []
+    },
+    {
+      "chapter_id": "C5",
+      "lesson_id": "C5L1",
+      "title": "CategoricalDtype",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.68,
+      "stdout": "",
+      "stderr": "",
+      "quiz_checks": []
+    },
+    {
+      "chapter_id": "C6",
+      "lesson_id": "C6L1",
+      "title": "SparseDtype",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.937,
+      "stdout": "Sparse[float64, nan]\nSparse[float64, 0]\n",
+      "stderr": "",
+      "quiz_checks": [
+        {
+          "quiz_index": 5,
+          "status": "mismatch",
+          "answer": "Sparse[int64]",
+          "actual_output": "Sparse[int64, 0]",
+          "error": null
+        }
+      ]
+    },
+    {
+      "chapter_id": "C7",
+      "lesson_id": "C7L1",
+      "title": "array",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.721,
+      "stdout": "<IntegerArray>\n[1, 2, 3, 4, 5]\nLength: 5, dtype: Int64\n<NumpyExtensionArray>\n[np.float64(1.1), np.float64(2.2)]\nLength: 2, dtype: float64\n",
+      "stderr": "",
+      "quiz_checks": [
+        {
+          "quiz_index": 4,
+          "status": "mismatch",
+          "answer": "<class 'pandas.core.arrays.integer.IntegerArray'> (hoặc một lớp con của ExtensionArray)",
+          "actual_output": "<class 'pandas.core.arrays.integer.IntegerArray'>",
+          "error": null
+        }
+      ]
+    },
+    {
+      "chapter_id": "C8",
+      "lesson_id": "C8L1",
+      "title": "RangeIndex",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.678,
+      "stdout": "RangeIndex(start=0, stop=10, step=1)\n",
+      "stderr": "",
+      "quiz_checks": []
+    },
+    {
+      "chapter_id": "C9",
+      "lesson_id": "C9L1",
+      "title": "PeriodDtype",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.826,
+      "stdout": "True\nPeriodDtype\n",
+      "stderr": "",
+      "quiz_checks": [
+        {
+          "quiz_index": 3,
+          "status": "match",
+          "answer": "PeriodDtype",
+          "actual_output": "PeriodDtype",
+          "error": null
+        }
+      ]
+    },
+    {
+      "chapter_id": "C10",
+      "lesson_id": "C10L1",
+      "title": "IntervalDtype",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.62,
+      "stdout": "<class 'pandas.core.dtypes.dtypes.IntervalDtype'>\ninterval\n",
+      "stderr": "",
+      "quiz_checks": [
+        {
+          "quiz_index": 5,
+          "status": "match",
+          "answer": "IntervalDtype",
+          "actual_output": "IntervalDtype",
+          "error": null
+        }
+      ]
+    },
+    {
+      "chapter_id": "C11",
+      "lesson_id": "C11L1",
+      "title": "DatetimeTZDtype",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.734,
+      "stdout": "True\n",
+      "stderr": "",
+      "quiz_checks": [
+        {
+          "quiz_index": 5,
+          "status": "match",
+          "answer": "DatetimeTZDtype",
+          "actual_output": "DatetimeTZDtype",
+          "error": null
+        }
+      ]
+    },
+    {
+      "chapter_id": "C12",
+      "lesson_id": "C12L1",
+      "title": "StringDtype",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.669,
+      "stdout": "<class 'pandas.core.arrays.string_.StringDtype'>\n",
+      "stderr": "",
+      "quiz_checks": []
+    },
+    {
+      "chapter_id": "C13",
+      "lesson_id": "C13L1",
+      "title": "Flags",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.72,
+      "stdout": "True\n",
+      "stderr": "",
+      "quiz_checks": [
+        {
+          "quiz_index": 5,
+          "status": "match",
+          "answer": "False",
+          "actual_output": "False",
+          "error": null
+        }
+      ]
+    },
+    {
+      "chapter_id": "C14",
+      "lesson_id": "C14L1",
+      "title": "NamedAgg",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.625,
+      "stdout": "",
+      "stderr": "",
+      "quiz_checks": []
+    },
+    {
+      "chapter_id": "C15",
+      "lesson_id": "C15L1",
+      "title": "BooleanDtype",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.731,
+      "stdout": "boolean\nTrue\n",
+      "stderr": "",
+      "quiz_checks": []
+    },
+    {
+      "chapter_id": "C16",
+      "lesson_id": "C16L1",
+      "title": "Series",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.72,
+      "stdout": "0    10\n1    20\n2    30\ndtype: int64\na    1.5\nb    2.5\nName: scores, dtype: float64\n<class 'pandas.core.series.Series'>\n",
+      "stderr": "",
+      "quiz_checks": []
+    },
+    {
+      "chapter_id": "C17",
+      "lesson_id": "C17L1",
+      "title": "DataFrame",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.667,
+      "stdout": "   A  B\n0  1  4\n1  2  5\n2  3  6\n      col1  col2\nrow1     1     2\nrow2     3     4\n",
+      "stderr": "",
+      "quiz_checks": []
+    },
+    {
+      "chapter_id": "C18",
+      "lesson_id": "C18L1",
+      "title": "Categorical",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.878,
+      "stdout": "['a', 'a', 'b']\nCategories (2, object): ['a', 'b']\nCategoricalIndex(['a', 'a', 'b'], categories=['a', 'b'], ordered=False, dtype='category')\n",
+      "stderr": "",
+      "quiz_checks": [
+        {
+          "quiz_index": 4,
+          "status": "mismatch",
+          "answer": "['a', 'a', 'b']\nCategories (3, object): ['a', 'b']",
+          "actual_output": "['a', 'a', 'b']\nCategories (2, object): ['a', 'b']",
+          "error": null
+        }
+      ]
+    },
+    {
+      "chapter_id": "C19",
+      "lesson_id": "C19L1",
+      "title": "date_range",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.667,
+      "stdout": "['2013-01-01T00:00:00.000000000' '2013-01-02T00:00:00.000000000'\n '2013-01-03T00:00:00.000000000']\n<DatetimeArray>\n['2013-01-01 00:00:00', '2013-01-02 00:00:00', '2013-01-03 00:00:00']\nLength: 3, dtype: datetime64[ns]\n",
+      "stderr": "",
+      "quiz_checks": []
+    },
+    {
+      "chapter_id": "C20",
+      "lesson_id": "C20L1",
+      "title": "SparseArray",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.919,
+      "stdout": "[0, 1]\nFill: 0\nIntIndex\nIndices: array([1], dtype=int32)\n\n",
+      "stderr": "",
+      "quiz_checks": []
+    },
+    {
+      "chapter_id": "C21",
+      "lesson_id": "C21L1",
+      "title": "GroupBy",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.616,
+      "stdout": "<class 'pandas.core.groupby.generic.DataFrameGroupBy'>\n",
+      "stderr": "",
+      "quiz_checks": [
+        {
+          "quiz_index": 4,
+          "status": "match",
+          "answer": "<class 'pandas.core.groupby.generic.DataFrameGroupBy'>",
+          "actual_output": "<class 'pandas.core.groupby.generic.DataFrameGroupBy'>",
+          "error": null
+        }
+      ]
+    },
+    {
+      "chapter_id": "C22",
+      "lesson_id": "C22L1",
+      "title": "Grouper",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.717,
+      "stdout": "B\nx    2\ny    1\ndtype: int64\n",
+      "stderr": "",
+      "quiz_checks": []
+    },
+    {
+      "chapter_id": "C23",
+      "lesson_id": "C23L1",
+      "title": "InvalidVersion",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.824,
+      "stdout": "Lỗi phiên bản: Phiên bản không hợp lệ\nHãy tham khảo PEP 440 để biết thêm chi tiết.\n",
+      "stderr": "",
+      "quiz_checks": [
+        {
+          "quiz_index": 5,
+          "status": "match",
+          "answer": "Caught: Bad Version",
+          "actual_output": "Caught: Bad Version",
+          "error": null
+        }
+      ]
+    },
+    {
+      "chapter_id": "C24",
+      "lesson_id": "C24L1",
+      "title": "DatetimeArray",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.669,
+      "stdout": "\n    Pandas ExtensionArray for tz-naive or tz-aware datetime data.\n\n    .. warning::\n\n       DatetimeArray is currently experimental, and its API may change\n       without warning. In particular, :attr:`DatetimeArray.dtype` is\n       expected to change to always be an instance of an ``ExtensionDtype``\n       subclass.\n\n    Parameters\n    ----------\n    values : Series, Index, DatetimeArray, ndarray\n        The datetime data.\n\n        For DatetimeArray `values` (or a Series or Index boxing one),\n        `dtype` and `freq` will be extracted from `values`.\n\n    dtype : numpy.dtype or DatetimeTZDtype\n        Note that the only NumPy dtype allowed is 'datetime64[ns]'.\n    freq : str or Offset, optional\n        The frequency.\n    copy : bool, default False\n        Whether to copy the underlying array of values.\n\n    Attributes\n    ----------\n    None\n\n    Methods\n    -------\n    None\n\n    Examples\n    --------\n    >>> pd.arrays.DatetimeArray._from_sequence(\n    ...    pd.DatetimeIndex(['2023-01-01', '2023-01-02'], freq='D'))\n    <DatetimeArray>\n    ['2023-01-01 00:00:00', '2023-01-02 00:00:00']\n    Length: 2, dtype: datetime64[ns]\n    \n",
+      "stderr": "",
+      "quiz_checks": []
+    },
+    {
+      "chapter_id": "C25",
+      "lesson_id": "C25L1",
+      "title": "Block",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.619,
+      "stdout": "",
+      "stderr": "",
+      "quiz_checks": []
+    },
+    {
+      "chapter_id": "C26",
+      "lesson_id": "C26L1",
+      "title": "ArrowExtensionArray",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.824,
+      "stdout": "Tạo ArrowExtensionArray thành công từ pa.Array\nLỗi khi dùng numpy.ndarray: Unsupported type '<class 'numpy.ndarray'>' for ArrowExtensionArray\n",
+      "stderr": "",
+      "quiz_checks": [
+        {
+          "quiz_index": 3,
+          "status": "match",
+          "answer": "Success",
+          "actual_output": "Success",
+          "error": null
+        }
+      ]
+    },
+    {
+      "chapter_id": "C27",
+      "lesson_id": "C27L1",
+      "title": "NumpyExtensionArray",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.668,
+      "stdout": "<class 'pandas.core.arrays.numpy_.NumpyExtensionArray'>\nTrue\n",
+      "stderr": "",
+      "quiz_checks": [
+        {
+          "quiz_index": 5,
+          "status": "match",
+          "answer": "True",
+          "actual_output": "True",
+          "error": null
+        }
+      ]
+    },
+    {
+      "chapter_id": "C28",
+      "lesson_id": "C28L1",
+      "title": "TimedeltaArray",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.669,
+      "stdout": "",
+      "stderr": "",
+      "quiz_checks": [
+        {
+          "quiz_index": 4,
+          "status": "mismatch",
+          "answer": "Pandas ExtensionArray for timedelta data.",
+          "actual_output": "Pandas ExtensionArray for timedelta data.\n\n    .. warning::\n\n       TimedeltaArray is currently experimental, and its API may change\n       without warning. In particular, :attr:`TimedeltaArray.dtype` is\n       expected to change to be an instance of an ``ExtensionDtype``\n       subclass.\n\n    Parameters\n    ----------\n    values : array-like\n        The timedelta data.\n\n    dtype : numpy.dtype\n        Currently, only ``numpy.dtype(\"timedelta64[ns]\")`` is accepted.\n    freq : Offset, optional\n    copy : bool, default False\n        Whether to copy the underlying array of data.\n\n    Attributes\n    ----------\n    None\n\n    Methods\n    -------\n    None\n\n    Examples\n    --------\n    >>> pd.arrays.TimedeltaArray._from_sequence(pd.TimedeltaIndex(['1h', '2h']))\n    <TimedeltaArray>\n    ['0 days 01:00:00', '0 days 02:00:00']\n    Length: 2, dtype: timedelta64[ns]",
+          "error": null
+        }
+      ]
+    },
+    {
+      "chapter_id": "C29",
+      "lesson_id": "C29L1",
+      "title": "PeriodArray",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.818,
+      "stdout": "<PeriodArray>\n['2023-01', '2023-02']\nLength: 2, dtype: period[M]\ncannot subtract PeriodArray from DatetimeArray\n",
+      "stderr": "/tmp/sandbox_7ru8_tjl/work/main.py:6: FutureWarning: The 'freq' keyword in the PeriodArray constructor is deprecated and will be removed in a future version. Pass 'dtype' instead\n  arr = PeriodArray(values, freq='M')\n",
+      "quiz_checks": []
+    },
+    {
+      "chapter_id": "C30",
+      "lesson_id": "C30L1",
+      "title": "BooleanArray",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.768,
+      "stdout": "<BooleanArray>\n[True, False, <NA>, False]\nLength: 4, dtype: boolean\n",
+      "stderr": "",
+      "quiz_checks": []
+    },
+    {
+      "chapter_id": "C31",
+      "lesson_id": "C31L1",
+      "title": "FloatingArray",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.619,
+      "stdout": "\n    Array of floating (optional missing) values.\n\n    .. warning::\n\n       FloatingArray is currently experimental, and its API or internal\n       implementation may change without warning. Especially the behaviour\n       regarding NaN (distinct from NA missing values) is subject to change.\n\n    We represent a FloatingArray with 2 numpy arrays:\n\n    - data: contains a numpy float array of the appropriate dtype\n    - mask: a boolean array holding a mask on the data, True is missing\n\n    To construct an FloatingArray from generic array-like input, use\n    :func:`pandas.array` with one of the float dtypes (see examples).\n\n    See :ref:`integer_na` for more.\n\n    Parameters\n    ----------\n    values : numpy.ndarray\n        A 1-d float-dtype array.\n    mask : numpy.ndarray\n        A 1-d boolean-dtype array indicating missing values.\n    copy : bool, default False\n        Whether to copy the `values` and `mask`.\n\n    Attributes\n    ----------\n    None\n\n    Methods\n    -------\n    None\n\n    Returns\n    -------\n    FloatingArray\n\n    Examples\n    --------\n    Create an FloatingArray with :func:`pandas.array`:\n\n    >>> pd.array([0.1, None, 0.3], dtype=pd.Float32Dtype())\n    <FloatingArray>\n    [0.1, <NA>, 0.3]\n    Length: 3, dtype: Float32\n\n    String aliases for the dtypes are also available. They are capitalized.\n\n    >>> pd.array([0.1, None, 0.3], dtype=\"Float32\")\n    <FloatingArray>\n    [0.1, <NA>, 0.3]\n    Length: 3, dtype: Float32\n    \n",
+      "stderr": "",
+      "quiz_checks": []
+    },
+    {
+      "chapter_id": "C32",
+      "lesson_id": "C32L1",
+      "title": "HDFStore",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.667,
+      "stdout": "True\n",
+      "stderr": "",
+      "quiz_checks": [
+        {
+          "quiz_index": 4,
+          "status": "match",
+          "answer": "HDFStore",
+          "actual_output": "HDFStore",
+          "error": null
+        }
+      ]
+    },
+    {
+      "chapter_id": "C33",
+      "lesson_id": "C33L1",
+      "title": "Grouping",
+      "language": "python",
+      "language_guessed": true,
+      "passed": true,
+      "status": "ok",
+      "time": 0.718,
+      "stdout": "",
+      "stderr": "",
+      "quiz_checks": []
+    }
+  ]
+}

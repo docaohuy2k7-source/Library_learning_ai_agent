@@ -1,0 +1,50 @@
+{
+  "library": "demo",
+  "version": "1.0.0",
+  "environment": {"install": false},
+  "chapters": [
+    {
+      "id": "C1",
+      "title": "Python",
+      "lessons": [
+        {
+          "id": "C1L1",
+          "title": "json",
+          "code_example": "import json\nprint(json.dumps({'a': 1}))",
+          "quiz": [
+            {"q": "Kết quả?\n```python\nprint(1 + 1)\n```", "answer": "2", "type": "code_output"},
+            {"q": "Kết quả?\n```python\nprint(2 * 3)\n```", "answer": "5", "type": "code_output"}
+          ],
+          "verified": false
+        }
+      ]
+    },
+    {
+      "id": "C2",
+      "title": "C++ và Java (ghi language rõ ràng)",
+      "lessons": [
+        {
+          "id": "C2L1",
+          "title": "std::vector",
+          "language": "C++",
+          "code_example": "#include <iostream>\n#include <vector>\nint main(){ std::vector<int> v{1,2,3}; std::cout << v.size() << std::endl; }",
+          "verified": false
+        },
+        {
+          "id": "C2L2",
+          "title": "ArrayList",
+          "language": "Java",
+          "code_example": "import java.util.*;\npublic class Demo { public static void main(String[] a){ System.out.println(new ArrayList<>(List.of(1,2)).size()); } }",
+          "verified": false
+        },
+        {
+          "id": "C2L3",
+          "title": "Ví dụ hỏng (thiếu ;) để thấy verified=false",
+          "language": "C++",
+          "code_example": "#include <iostream>\nint main(){ std::cout << 1 }",
+          "verified": false
+        }
+      ]
+    }
+  ]
+}
