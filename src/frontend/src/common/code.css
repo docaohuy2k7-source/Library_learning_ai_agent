@@ -1,0 +1,13 @@
+/* Tô màu cú pháp: nền khung code luôn tối (cả giao diện sáng) nên dùng một bảng màu */
+.hl,.ce{--k:#C792EA;--s:#C3E88D;--n:#F78C6C;--c:#8A93AD;--f:#82AAFF;--b:#FFCB6B;--p:#89DDFF}
+.tk-kw{color:var(--k);font-weight:600}.tk-str{color:var(--s)}.tk-num,.tk-cn{color:var(--n)}.tk-com{color:var(--c);font-style:italic}
+.tk-fn{color:var(--f)}.tk-bi,.tk-dec,.tk-cls,.tk-pre{color:var(--b)}.tk-pun{color:var(--p)}
+pre.hl{background:#171A2B;color:#E8ECF2;border-radius:12px;padding:14px;margin:0 0 12px;overflow-x:auto;white-space:pre}
+pre.hl code{background:none;padding:0;font:13px/21px "JetBrains Mono",monospace;color:inherit}
+.ce{position:relative;background:#171A2B;border-radius:12px;border:1px solid var(--ln);margin:0 0 12px;overflow:hidden;min-height:120px}
+.ce-hl,.ce-ta{position:absolute;inset:0;margin:0;padding:14px;border:0;font:13px/21px "JetBrains Mono",monospace;letter-spacing:0;tab-size:4;white-space:pre;overflow:auto;word-wrap:normal}
+.ce-hl{color:#E8ECF2;pointer-events:none;background:none;overflow:hidden;border-radius:0}
+.ce-hl code{font:inherit;background:none;padding:0}
+.ce-ta{background:transparent;color:transparent;caret-color:#fff;resize:none;outline:none;width:100%;height:100%;min-height:0}
+.ce-ta::placeholder{color:#7F8AA3}.ce-ta::selection{background:rgba(130,170,255,.35);color:transparent}
+.ce:focus-within{outline:3px solid var(--ac);outline-offset:2px}.ce.off{opacity:.6}

@@ -1,0 +1,67 @@
+/* Ô nhập liệu phải nhìn rõ ở cả hai nền. Nền sáng: viền đậm hơn + nền hơi xám để tách khỏi thẻ trắng (giống độ tương phản của nền tối). */
+:root .inp,:root .lc .inp,:root select.inp,:root textarea.inp{background:#F3F4FA;border:1.5px solid #8A91A8;color:#171A2B;box-shadow:inset 0 1px 2px rgba(23,26,43,.06)}
+:root .inp::placeholder{color:#6B7285;opacity:1}
+:root .inp:hover{border-color:#4F46C8}
+:root .inp:focus,:root .inp:focus-visible{border-color:#4F46C8;background:#fff;outline:3px solid rgba(79,70,200,.28);outline-offset:1px}
+:root .inp:disabled{background:#E7E9F2;color:#5B6277;cursor:not-allowed}
+:root input[type=checkbox]{accent-color:#4F46C8;width:16px;height:16px}
+:root[data-theme="dark"] .inp,:root[data-theme="dark"] .lc .inp,:root[data-theme="dark"] select.inp,:root[data-theme="dark"] textarea.inp{background:#1B1E2B;border:1.5px solid #3A4056;color:#EEF0F6;box-shadow:none}
+:root[data-theme="dark"] .inp::placeholder{color:#8B93A7}
+:root[data-theme="dark"] .inp:hover{border-color:#9C97F5}
+:root[data-theme="dark"] .inp:focus,:root[data-theme="dark"] .inp:focus-visible{border-color:#9C97F5;background:#1B1E2B;outline:3px solid rgba(156,151,245,.35)}
+:root[data-theme="dark"] .inp:disabled{background:#242838;color:#8B93A7}
+
+/* ---- Quiz: đáp án đang chọn phải thấy rõ ở cả hai nền (trước đây nền sáng gần như không đổi màu) ---- */
+[hidden]{display:none!important}
+.opt .otx{flex:1;min-width:0}
+.opt .pick{flex:none;font:700 12px/1 "Space Grotesk",sans-serif;padding:6px 10px;border-radius:99px;background:#4F46C8;color:#fff}
+:root .opt.sel{background:#E4E2FB;border:2px solid #4F46C8;box-shadow:0 0 0 3px rgba(79,70,200,.18);transform:none}
+:root .opt.sel b{background:#4F46C8;border-color:#4F46C8;color:#fff}
+:root .opt.good{border:2px solid #2F7D62}
+:root .opt.good b{background:#2F7D62;border-color:#2F7D62;color:#fff}
+:root .opt.bad{border:2px solid #B3372C}
+:root .opt.bad b{background:#B3372C;border-color:#B3372C;color:#fff}
+:root[data-theme="dark"] .opt.sel{background:#2B2A52;border-color:#9C97F5;box-shadow:0 0 0 3px rgba(156,151,245,.25)}
+:root[data-theme="dark"] .opt.sel b{background:#9C97F5;border-color:#9C97F5;color:#15181D}
+:root[data-theme="dark"] .opt .pick{background:#9C97F5;color:#15181D}
+:root[data-theme="dark"] .opt.good{border-color:#5FBF9F}
+:root[data-theme="dark"] .opt.good b{background:#5FBF9F;border-color:#5FBF9F;color:#15181D}
+:root[data-theme="dark"] .opt.bad{border-color:#F08A80}
+:root[data-theme="dark"] .opt.bad b{background:#F08A80;border-color:#F08A80;color:#15181D}
+
+/* ---- Bài học chia bước: Bài giảng | Thực hành | Luyện tập ---- */
+.steps{display:flex;gap:8px;flex-wrap:wrap;margin:0 0 16px}
+.steps button{display:flex;align-items:center;gap:8px;border:1.5px solid #8A91A8;background:var(--pn);color:var(--ink);border-radius:12px;padding:10px 16px;font:700 15px "Space Grotesk",sans-serif;cursor:pointer;min-height:44px}
+.steps button b{width:24px;height:24px;display:grid;place-items:center;border-radius:99px;background:var(--sd);font-size:13px}
+.steps button.on{background:#4F46C8;border-color:#4F46C8;color:#fff}
+.steps button.on b{background:#fff;color:#4F46C8}
+.steps .tick{color:#2F7D62;font-weight:800}
+.steps button.on .tick{color:#fff}
+:root[data-theme="dark"] .steps button{border-color:#3A4056}
+:root[data-theme="dark"] .steps button.on{background:#9C97F5;border-color:#9C97F5;color:#15181D}
+:root[data-theme="dark"] .steps button.on b{background:#15181D;color:#9C97F5}
+
+/* ---- Khối bài giảng được trỏ tới từ "Xem lại phần này" ---- */
+.secblk{border-radius:10px;scroll-margin-top:90px;transition:background .4s,box-shadow .4s}
+.secblk.flash{background:#FFF1BF;box-shadow:0 0 0 6px #FFF1BF}
+:root[data-theme="dark"] .secblk.flash{background:#3A3220;box-shadow:0 0 0 6px #3A3220}
+
+/* ---- Cập nhật khóa đã xuất bản (mentor) ---- */
+.notice{border:1px solid #D9C27A;border-left:4px solid #B58F2E;background:#FFF7DC;color:#3B3110;border-radius:12px;padding:14px 16px;margin:12px 0}
+.notice b{display:block;margin-bottom:2px}
+:root[data-theme="dark"] .notice{background:#2E2814;border-color:#6B5A24;color:#F1E3B5}
+.lr.pend,.ch.pend{border:1.5px dashed #B58F2E;border-radius:12px;background:rgba(255,231,160,.18)}
+.lr.pend{padding:8px}
+.lr .t small{display:block;font-weight:400}
+/* ---- Thông báo cập nhật (học viên) ---- */
+.ann{border:1px solid var(--ln);border-left:4px solid #4F46C8;border-radius:12px;padding:12px 14px;margin:10px 0;background:var(--pn)}
+.ann.unread{background:#EEEDFC}
+:root[data-theme="dark"] .ann.unread{background:#24234A}
+.ann .when{font-size:13px;color:var(--mut)}
+.newdot{display:inline-block;background:#B3372C;color:#fff;border-radius:99px;font:700 11px/1 "Space Grotesk",sans-serif;padding:4px 8px;margin-left:6px;vertical-align:middle}
+.tagchip{display:inline-block;border-radius:99px;padding:2px 9px;font:700 12px "Space Grotesk",sans-serif;background:#E4E2FB;color:#3B3496;margin-left:6px;vertical-align:middle}
+:root[data-theme="dark"] .tagchip{background:#2B2A52;color:#CFCBFF}
+.stepno{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:99px;background:#4F46C8;color:#fff;font-size:14px;margin-right:10px;vertical-align:middle}
+:root[data-theme="dark"] .stepno{background:#9C97F5;color:#15181D}
+.upd-cta{display:flex;gap:14px;align-items:center;justify-content:space-between;flex-wrap:wrap;margin-top:16px;padding:14px 16px;border:1.5px dashed #4F46C8;border-radius:12px}
+.upd-cta b{display:block}

@@ -1,0 +1,18 @@
+/* Phần giao diện mới của React (danh sách khóa dạng thẻ, thanh điều hướng trong khóa, trang bài học) */
+.nv a{position:relative;color:var(--mut);padding:8px 10px;font:500 14px "Be Vietnam Pro",sans-serif;text-decoration:none;min-height:40px;display:inline-flex;align-items:center;border-radius:8px}
+.nv a:hover{color:var(--ink);background:var(--sd)}.nv a.active{color:var(--ink);font-weight:700;box-shadow:inset 0 -2px var(--ink)}
+.crumb{display:flex;gap:8px;align-items:center;color:var(--mut);font-size:14px;margin:4px 0 6px;flex-wrap:wrap}.crumb a{color:var(--ac);text-decoration:none;font-weight:600}.crumb a:hover{text-decoration:underline}
+.cgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:18px;margin:18px 0}
+.cc{display:flex;flex-direction:column;gap:8px;background:var(--pn);border:1px solid var(--ln);border-radius:14px;box-shadow:var(--sh);padding:18px;color:var(--ink);text-decoration:none;min-height:210px;transition:transform .2s,border-color .2s,box-shadow .2s}
+.cc:hover{transform:translateY(-3px);border-color:var(--ink)}.cc h2{margin:0;font-size:18px;line-height:1.3}.cc .meta{color:var(--mut);font-size:13px}.cc .desc{color:var(--mut);font-size:13px;flex:1;display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
+.cc .bar{height:6px;background:var(--sd);border-radius:99px;overflow:hidden}.cc .bar i{display:block;height:100%;background:var(--ok)}
+.cc .code{font:600 13px "JetBrains Mono",monospace;background:var(--sd);padding:2px 8px;border-radius:6px}
+.cc.add{align-items:center;justify-content:center;border:2px dashed var(--ln);box-shadow:none;background:transparent;color:var(--mut);text-align:center}.cc.add:hover{color:var(--ink);border-color:var(--ink)}
+.cc.add b{font-size:54px;line-height:1;font-weight:400}
+.lr{display:grid;grid-template-columns:auto 1fr auto auto auto;gap:10px;align-items:center;padding:10px 12px;border:1px solid var(--ln);border-radius:10px;margin-top:8px;background:var(--pn);color:var(--ink);text-decoration:none}
+a.lr:hover{border-color:var(--ink);background:var(--sd)}.lr .t{font-weight:600}.lr.sys{border-style:dashed}
+.tabsmall{display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 14px}.tabsmall button{border:1px solid var(--ln);background:var(--pn);color:var(--ink);border-radius:99px;padding:4px 14px;font:600 13px "Be Vietnam Pro",sans-serif;cursor:pointer}.tabsmall button.on{background:var(--ink);color:var(--pn);border-color:var(--ink)}
+.drop{border:2px dashed var(--ln);border-radius:12px;padding:16px;text-align:center;color:var(--mut)}
+.qcard{border:1px solid var(--ln);border-radius:12px;padding:12px;margin-bottom:10px}
+.pv h2,.pv h3{margin-top:16px}.pv p{max-width:760px}.pv code{background:var(--sd);padding:1px 6px;border-radius:5px}.pv pre code{background:none;padding:0}
+@media(prefers-reduced-motion:reduce){.cc{transition:none}}
