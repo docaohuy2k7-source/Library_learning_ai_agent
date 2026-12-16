@@ -3,14 +3,15 @@
   MENTOR  python -m study_agent --store data mentor create --user m1 --title "Pandas cơ bản" --library pandas --language python --version 2.2.2
           ... material | env | project | roadmap | edit | review | publish | dashboard | show
   LEARNER python -m study_agent --store data learner join --user l1 --code ABC123
-          ... overview | start | regenerate | quiz | project | submit | timetable
+          ... overview | start | quiz | project | submit | timetable
 
-Cần FIT_API_KEY cho bước AI (roadmap có LLM đặt tên, learner start/regenerate). Thêm --mock để chạy không LLM.
+Cần FIT_API_KEY cho bước AI (roadmap có LLM đặt tên, mentor lesson (sinh bài)). Thêm --mock để chạy không LLM.
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 from pathlib import Path
 
@@ -24,6 +25,11 @@ from learning_path.feedback import MockWriter as MockFeedbackWriter
 from .fit_client import make_client
 from .roadmap import RoadmapGenerator
 from .writer import QwenWriter
+
+
+# Địa chỉ sandbox: --sandbox-url hoặc biến môi trường SANDBOX_URL (docker compose đặt sẵn http://sandbox:8000)
+SANDBOX_URL_ARG = {"default": os.getenv("SANDBOX_URL"), "required": not os.getenv("SANDBOX_URL"),
+                   "help": "địa chỉ máy chủ sandbox, vd http://127.0.0.1:8000 (mặc định: biến SANDBOX_URL)"}
 
 
 def _json(path: str):
@@ -57,9 +63,10 @@ def _parser() -> argparse.ArgumentParser:
     mc("env", cid, (("--file",), {"required": True, "help": "JSON EnvSetup"}))
     mc("project", cid, (("--file",), {"required": True, "help": "JSON MiniProject (có test_cases)"}))
     mc("roadmap", cid, (("--overwrite",), {"action": "store_true"}))
+    mc("lesson", cid, (("--lesson",), {"required": True, "help": "L0, L1..."}), (("--overwrite",), {"action": "store_true"}))
     mc("edit", cid, (("--ops",), {"required": True, "help": "JSON danh sách thao tác chỉnh lộ trình"}))
     mc("review", cid)
-    mc("check-tests", cid, (("--sandbox-url",), {"required": True}))
+    mc("check-tests", cid, (("--sandbox-url",), SANDBOX_URL_ARG))
     mc("publish", cid)
     mc("dashboard", cid)
     mc("show", cid)
@@ -77,10 +84,9 @@ def _parser() -> argparse.ArgumentParser:
        (("--days",), {"type": int, "default": 14}), (("--minutes-per-day",), {"type": int, "default": 60}))
     lc("overview", enr)
     lc("start", enr, (("--lesson",), {"required": True}))
-    lc("regenerate", enr, (("--lesson",), {"required": True}))
     lc("quiz", enr, (("--lesson",), {"required": True}), (("--answers",), {"required": True, "help": 'JSON {"0":["A"],"1":["B","A"]}'}))
     lc("project", enr)
-    lc("submit", enr, (("--code-file",), {"required": True}), (("--sandbox-url",), {"required": True}),
+    lc("submit", enr, (("--code-file",), {"required": True}), (("--sandbox-url",), SANDBOX_URL_ARG),
        (("--hint-level",), {"type": int, "default": 1}))
     lc("timetable", enr, (("--slot",), {"action": "append", "required": True, "help": '"Thứ 3 19:00-21:00"'}))
     return ap
@@ -114,6 +120,8 @@ def main(argv: list[str] | None = None) -> int:
             elif a.cmd == "roadmap":
                 gen = RoadmapGenerator(client=None if a.mock else make_client())
                 _out(ms.generate_roadmap(a.course, gen, overwrite=a.overwrite))
+            elif a.cmd == "lesson":
+                _out(ms.generate_lesson(a.course, a.lesson, LessonGenerator(_lesson_writer(a.mock)), overwrite=a.overwrite))
             elif a.cmd == "edit":
                 _out(ms.edit_outline(a.course, _json(a.ops)))
             elif a.cmd == "review":
@@ -131,7 +139,7 @@ def main(argv: list[str] | None = None) -> int:
                 print(json.dumps([{"id": c.id, "title": c.title, "status": c.status, "join_code": c.join_code}
                                   for c in ms.list_courses()], ensure_ascii=False, indent=2))
         else:
-            ls = LearnerService(store, User(a.user, a.user, Role.LEARNER), LessonGenerator(_lesson_writer(a.mock)))
+            ls = LearnerService(store, User(a.user, a.user, Role.LEARNER))
             if a.cmd == "join":
                 e = ls.join(a.code, a.level, a.days, a.minutes_per_day)
                 print(json.dumps({"enrollment": e.id, "course": e.course_id}, ensure_ascii=False))
@@ -139,8 +147,6 @@ def main(argv: list[str] | None = None) -> int:
                 print(json.dumps(ls.overview(a.enrollment), ensure_ascii=False, indent=2))
             elif a.cmd == "start":
                 print(json.dumps(ls.start_lesson(a.enrollment, a.lesson), ensure_ascii=False, indent=2))
-            elif a.cmd == "regenerate":
-                print(json.dumps(ls.regenerate_lesson(a.enrollment, a.lesson), ensure_ascii=False, indent=2))
             elif a.cmd == "quiz":
                 print(json.dumps(ls.submit_quiz(a.enrollment, a.lesson, _json(a.answers)), ensure_ascii=False, indent=2))
             elif a.cmd == "project":
