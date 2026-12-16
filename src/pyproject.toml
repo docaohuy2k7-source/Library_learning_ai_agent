@@ -3,18 +3,26 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "library-research"
-version = "3.2.0"
-description = "Version-specific, evidence-backed public API inventory of a programming library"
-requires-python = ">=3.9"
+name = "library-learning-agent"
+version = "4.0.0"
+description = "Mentor authors a course (AI drafts the roadmap, mentor edits); learners get lessons generated on demand"
+requires-python = ">=3.10"
 dependencies = []
 
 [project.optional-dependencies]
 treesitter = ["tree-sitter>=0.22", "tree-sitter-cpp", "tree-sitter-javascript", "tree-sitter-java"]
 test = ["pytest>=7"]
 
-[tool.setuptools]
-packages = ["library_research", "library_research.extractors"]
+[project.scripts]
+study-agent = "study_agent.cli:main"
+liblearn-web = "study_agent.web:main"
+
+[tool.setuptools.packages.find]
+# tự tìm mọi gói con (library_research 4.x có docfiles/, evidence/, ranking/, sources/, materials/)
+include = ["library_research*", "learning_path*", "course*", "study_agent*"]
+
+[tool.setuptools.package-data]
+study_agent = ["web_static/*", "web_static/assets/*"]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]
