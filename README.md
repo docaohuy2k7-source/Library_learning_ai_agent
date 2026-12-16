@@ -3,7 +3,7 @@
 LibLearn giúp mentor xây một khóa học về **một thư viện lập trình cụ thể** (ví dụ pandas 2.2.2) và giúp học viên học nó theo lộ trình, với bài giảng, bài tập code chạy thật và mini-project cuối khóa.
 AI nghiên cứu mã nguồn và tài liệu của thư viện để đề xuất lộ trình và soạn bài; mentor duyệt, sửa rồi xuất bản.
 
-- **Trang giới thiệu:** <!-- TODO: thay bằng link GitHub Pages, vd https://docaohuy2k7-source.github.io/Library_learning_ai_agent/ --> _(đang cập nhật)_
+- **Trang giới thiệu:** https://docaohuy2k7-source.github.io/Library_learning_ai_agent/
 - **Hướng dẫn cài đặt nhanh:** [Cài đặt và chạy](#cài-đặt-và-chạy)
 
 <!-- TODO: thêm ảnh chụp màn hình, vd docs/assets/screenshot-mentor.png -->
