@@ -21,7 +21,6 @@ from pathlib import Path
 
 from . import config
 from .checker import check_example, normalize
-from .envmanager import EnvError, EnvSpec, ensure_env, same_version
 from .languages import detect_language, get_language
 from .runner import run_code
 
@@ -52,49 +51,34 @@ def lesson_language(plan: dict, chapter: dict, lesson: dict, default: str | None
 
 
 # --------------------------------------------------------- kiểm tra phiên bản
-def installed_version(library: str, python: str | None = None) -> str | None:
-    """Hỏi python (mặc định: SANDBOX_PYTHON) xem thư viện `library` đang cài phiên bản nào."""
+def installed_version(library: str) -> str | None:
+    """Hỏi python của sandbox xem thư viện `library` đang cài phiên bản nào (chỉ cho Python)."""
     script = "import importlib.metadata as m, sys; print(m.version(sys.argv[1]))"
     try:
-        r = subprocess.run([python or config.PYTHON, "-I", "-c", script, library],
+        r = subprocess.run([config.PYTHON, "-c", script, library],
                            capture_output=True, text=True, timeout=30)
     except (OSError, subprocess.TimeoutExpired):
         return None
     return r.stdout.strip() or None          # rỗng = chưa cài
 
 
-def check_environment(plan: dict, languages: set[str], python: str | None = None,
-                      env_info: dict | None = None) -> dict:
-    """So phiên bản thư viện trong môi trường chạy với "version" của plan.
-
-    python   : python đã dùng để chạy các bài (venv riêng hoặc SANDBOX_PYTHON)
-    env_info : kết quả ensure_env nếu sandbox đã tự tạo môi trường cho plan này
-    """
+def check_environment(plan: dict, languages: set[str]) -> dict:
+    """So phiên bản thư viện trong sandbox với "version" của plan."""
     library, required = plan.get("library"), plan.get("version")
     if "python" not in languages or not library:
         return {"checked": False, "note": "Chỉ kiểm tra tự động được thư viện Python"}
-    pip_name = (plan.get("environment") or {}).get("pip_name") or library
-    installed = installed_version(pip_name, python)
-    result = {
+    installed = installed_version(library)
+    return {
         "checked": True,
         "library": library,
         "required": required,
-        "installed": installed,             # None = môi trường chưa cài thư viện này
-        "ok": installed is not None and (required is None or same_version(installed, str(required).lstrip("vV"))),
+        "installed": installed,             # None = sandbox chưa cài thư viện này
+        "ok": installed is not None and (required is None or installed == required),
     }
-    if env_info:                            # môi trường do sandbox tự tạo: ghi thêm chi tiết
-        result.update({
-            "auto_env": True,
-            "env_created_now": env_info.get("created", False),   # True = vừa tạo, False = dùng lại
-            "env_path": env_info.get("path"),
-            "python_version": env_info.get("python_version"),
-            "error": env_info.get("error"),
-        })
-    return result
 
 
 # ------------------------------------------------------------ kiểm tra quiz
-def check_quiz(lesson: dict, language: str, python: str | None = None) -> list[dict]:
+def check_quiz(lesson: dict, language: str) -> list[dict]:
     """Chạy code trong các câu quiz "code_output" và so với "answer" (chỉ báo cáo)."""
     results = []
     for i, q in enumerate(lesson.get("quiz", [])):
@@ -103,7 +87,7 @@ def check_quiz(lesson: dict, language: str, python: str | None = None) -> list[d
         m = CODE_BLOCK.search(q.get("q", ""))
         if not m:                            # câu hỏi không có khối code => bỏ qua
             continue
-        r = run_code(m.group(1), language, python=python)
+        r = run_code(m.group(1), language)
         if r.status != "ok":
             status = "error"                 # code trong câu hỏi chạy lỗi
         elif normalize(r.stdout) == normalize(str(q.get("answer", ""))):
@@ -122,16 +106,13 @@ def check_quiz(lesson: dict, language: str, python: str | None = None) -> list[d
 
 # ------------------------------------------------------------------ hàm chính
 def verify_plan(plan: dict, *, language: str | None = None, quiz: bool = True,
-                workers: int | None = None, env: bool | None = None,
-                python: str | None = None) -> dict:
+                workers: int | None = None) -> dict:
     """Kiểm tra toàn bộ plan.
 
     plan     : dict đọc từ JSON của planner
     language : ngôn ngữ mặc định nếu plan không ghi (None = tự đoán từ code)
     quiz     : True = kiểm tra thêm các câu quiz code_output
     workers  : số bài chạy song song (mặc định SANDBOX_WORKERS trong .env)
-    env      : True = tự tạo/dùng venv đúng thư viện + phiên bản của plan (mặc định SANDBOX_AUTO_ENV)
-    python   : ép dùng một python cụ thể, bỏ qua việc tự tạo môi trường
     Trả về {"plan": plan_đã_cập_nhật_verified, "report": báo_cáo}
     """
     plan = copy.deepcopy(plan)               # không sửa dict người gọi truyền vào
@@ -140,25 +121,10 @@ def verify_plan(plan: dict, *, language: str | None = None, quiz: bool = True,
         lang, guessed = lesson_language(plan, chapter, lesson, language)
         jobs.append((chapter, lesson, lang, guessed))
 
-    # ---- Môi trường: tạo (hoặc dùng lại) venv riêng cho thư viện của plan ----
-    languages = {j[2] for j in jobs}
-    env_info = None
-    py = python                              # None = SANDBOX_PYTHON
-    use_env = config.AUTO_ENV if env is None else env
-    if py is None and use_env and "python" in languages:
-        try:
-            spec = EnvSpec.from_plan(plan)
-            env_info = ensure_env(spec) if spec else None
-        except EnvError as e:
-            env_info = {"ok": False, "error": str(e)}
-        if env_info and env_info["ok"]:
-            py = env_info["python"]
-
     def run_one(job):
         """Kiểm tra 1 bài: chạy code_example (+ quiz)."""
         chapter, lesson, lang, guessed = job
-        result = check_example(lesson["code_example"], lang,
-                               python=py if lang == "python" else None)
+        result = check_example(lesson["code_example"], lang)
         return {
             "chapter_id": chapter.get("id"),
             "lesson_id": lesson.get("id"),
@@ -170,7 +136,7 @@ def verify_plan(plan: dict, *, language: str | None = None, quiz: bool = True,
             "time": round(result["time"], 3),
             "stdout": result["stdout"],
             "stderr": result["stderr"],
-            "quiz_checks": check_quiz(lesson, lang, py if lang == "python" else None) if quiz else [],
+            "quiz_checks": check_quiz(lesson, lang) if quiz else [],
         }
 
     # Chạy song song; map giữ nguyên thứ tự bài như trong plan
@@ -185,7 +151,7 @@ def verify_plan(plan: dict, *, language: str | None = None, quiz: bool = True,
     report = {
         "library": plan.get("library"),
         "version": plan.get("version"),
-        "environment": check_environment(plan, languages, py, env_info),
+        "environment": check_environment(plan, {j[2] for j in jobs}),
         "lessons_total": len(items),
         "lessons_passed": passed,
         "lessons_failed": len(items) - passed,

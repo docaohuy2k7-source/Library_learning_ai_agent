@@ -1,0 +1,33 @@
+# ===== Bí mật / môi trường =====
+.env
+.env.*
+!.env.example
+
+# ===== Python =====
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+venv/
+.pytest_cache/
+
+# ===== Java / C++ (file sinh ra khi biên dịch) =====
+*.class
+*.o
+*.out
+*.exe
+build/
+
+# ===== IDE (Visual Studio, VS Code, JetBrains) =====
+.vs/
+.vscode/
+.idea/
+*.slnx.sqlite
+*.suo
+*.user
+
+# ===== Kết quả sinh ra khi chạy sandbox =====
+screenshots/
+report*.json
+logs/
+envs/

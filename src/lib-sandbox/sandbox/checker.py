@@ -23,13 +23,12 @@ GOOD_STATUS = {"ok", "gui_opened"}          # các trạng thái coi là "chạy
 
 def check_example(code: str, language: str, *, stdin: str = "",
                   expected_output: str | None = None, gui: bool = False,
-                  build_flags: list[str] | None = None, python: str | None = None) -> dict:
+                  build_flags: list[str] | None = None) -> dict:
     """Kiểm tra một code_example.
 
     Đạt khi: chạy thành công VÀ (nếu có expected_output) output khớp.
     """
-    r: RunResult = run_code(code, language, stdin=stdin, gui=gui, build_flags=build_flags,
-                            python=python)
+    r: RunResult = run_code(code, language, stdin=stdin, gui=gui, build_flags=build_flags)
     passed = r.status in GOOD_STATUS
     reason = r.status                                    # lý do mặc định = trạng thái chạy
     if passed and expected_output is not None and not gui:
@@ -39,20 +38,17 @@ def check_example(code: str, language: str, *, stdin: str = "",
 
 
 def check_submission(code: str, language: str, tests: list[dict],
-                     build_flags: list[str] | None = None, stop_on_fail: bool = True,
-                     python: str | None = None) -> dict:
+                     build_flags: list[str] | None = None, stop_on_fail: bool = True) -> dict:
     """Chấm bài người học với danh sách test.
 
     Mỗi test có dạng {"stdin": "...", "expected_output": "..."}.
-    python: python của venv thư viện (lấy từ ensure_env(...)["python"]); None = SANDBOX_PYTHON.
     Kết quả "verdict":
       accepted | wrong_answer | compile_error | runtime_error | timeout | memory_limit | ...
     """
     results = []                                         # kết quả từng test
     verdict = "accepted"
     for i, test in enumerate(tests, start=1):
-        r = run_code(code, language, stdin=test.get("stdin", ""), build_flags=build_flags,
-                     python=python)
+        r = run_code(code, language, stdin=test.get("stdin", ""), build_flags=build_flags)
         expected = test.get("expected_output")
         if r.status != "ok":
             ok, why = False, r.status                    # không chạy được

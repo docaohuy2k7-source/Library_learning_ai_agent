@@ -1,0 +1,3 @@
+python-dotenv>=1.0   # tuỳ chọn: thiếu thì sandbox dùng bộ đọc .env đơn giản
+pytest>=7           # chạy test của sandbox và test kind="pytest" của mentor (cài trong từng venv thư viện)
+pillow>=10          # tuỳ chọn: nhận biết cửa sổ GUI trống khi gui=True

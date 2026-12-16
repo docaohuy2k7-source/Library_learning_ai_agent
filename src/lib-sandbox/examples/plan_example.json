@@ -1,7 +1,6 @@
 {
   "library": "demo",
   "version": "1.0.0",
-  "environment": {"install": false},
   "chapters": [
     {
       "id": "C1",
