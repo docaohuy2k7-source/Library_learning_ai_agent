@@ -1,0 +1,73 @@
+# Chạy:  docker compose up -d --build sandbox        (bật sandbox)
+#        docker compose run --rm app --mock mentor list   (chạy lệnh của app)
+#        docker compose up -d --build            (bật sandbox + WEB DEMO tại http://127.0.0.1:8080)
+# Xem hướng dẫn đầy đủ: DOCKER.md
+name: liblearn
+
+services:
+  sandbox:
+    build:
+      context: ./src/lib-sandbox
+      args:
+        LIBS: ${SANDBOX_LIBS:-}            # vd "pandas==2.2.2" (khai báo trong file .env)
+        WITH_CPP: ${SANDBOX_WITH_CPP:-1}
+        WITH_JAVA: ${SANDBOX_WITH_JAVA:-0}
+        WITH_NODE: ${SANDBOX_WITH_NODE:-0}
+    image: liblearn-sandbox
+    restart: unless-stopped
+    # Chỉ mở cổng ra chính máy bạn (127.0.0.1), KHÔNG mở ra mạng LAN/Internet
+    ports: ["127.0.0.1:${SANDBOX_PORT:-8000}:8000"]
+    # `unshare` (cách ly code người học) bị seccomp mặc định của Docker chặn => phải nới riêng cho container này.
+    # (Máy Ubuntu thật có thể cần thêm "apparmor=unconfined"; Docker Desktop trên Windows thì không.)
+    security_opt:
+      - seccomp=unconfined
+      # Docker che một số file trong /proc => kernel không cho sandbox dựng /proc riêng (--mount-proc),
+      # sandbox chỉ còn mức "net" và báo lỗi SANDBOX_REQUIRE_ISOLATION. Bỏ che /proc cho riêng container này.
+      - systempaths=unconfined
+      # - apparmor=unconfined             # bỏ dấu # nếu dùng Docker Engine trên Ubuntu mà /health không báo "full"
+    pids_limit: 1024                       # chặn fork bomb ở mức container
+    mem_limit: 2g
+    cpus: 2
+    volumes:
+      - sandbox-logs:/app/logs
+
+  app:
+    build:
+      context: ./src
+    image: liblearn-app
+    profiles: ["tools"]                    # chỉ chạy khi gọi `docker compose run app ...`
+    depends_on:
+      sandbox:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      SANDBOX_URL: http://sandbox:8000     # trong mạng của compose, sandbox tên là "sandbox"
+    volumes:
+      - ./data:/data                       # dữ liệu khóa học (JSON), nhìn thấy được từ máy bạn
+      - ./work:/work                       # file đầu vào (miniproject.json, ops.json, bài nộp...)
+
+  # Giao diện web cho buổi demo: /mentor.html và /student.html (đăng nhập thật, dữ liệu JSON trong ./data)
+  web:
+    build:
+      context: ./src
+    image: liblearn-app
+    restart: unless-stopped
+    entrypoint: ["python", "-m", "study_agent.web", "--store", "/data", "--host", "0.0.0.0", "--port", "8080"]
+    depends_on:
+      sandbox:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      SANDBOX_URL: http://sandbox:8000
+      SEED_DEMO: ${SEED_DEMO:-1}           # 1 = tạo sẵn "Khóa mẫu: pandas groupby" (cần SANDBOX_LIBS=pandas==2.2.2)
+    # Chỉ mở ra chính máy bạn. Muốn máy khác vào xem: xem DOCKER.md mục 5 (đừng mở thẳng ra Internet)
+    ports: ["127.0.0.1:${WEB_PORT:-8080}:8080"]
+    volumes:
+      - ./data:/data
+
+volumes:
+  sandbox-logs:

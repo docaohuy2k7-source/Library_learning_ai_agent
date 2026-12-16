@@ -1,0 +1,39 @@
+# LibLearn - run from Docker Hub images only (no source code needed).
+# Put this file and a .env (with your own FIT_API_KEY) in one folder, then:
+#   docker compose -f docker-compose.share.yml up -d
+# Open http://127.0.0.1:8080/mentor  and  http://127.0.0.1:8080/student
+name: liblearn
+
+services:
+  sandbox:
+    image: huyfd/liblearn-sandbox:1.0
+    pull_policy: always
+    restart: unless-stopped
+    ports: ["127.0.0.1:8000:8000"]
+    security_opt:
+      - seccomp=unconfined
+      - systempaths=unconfined      # cần để sandbox cách ly đầy đủ (dựng /proc riêng)
+    pids_limit: 1024
+    mem_limit: 2g
+    cpus: 2
+
+  web:
+    image: huyfd/liblearn-app:1.0
+    pull_policy: always
+    restart: unless-stopped
+    entrypoint: ["python", "-m", "study_agent.web", "--store", "/data", "--host", "0.0.0.0", "--port", "8080"]
+    depends_on:
+      sandbox:
+        condition: service_healthy
+    env_file:
+      - path: .env
+        required: false
+    environment:
+      SANDBOX_URL: http://sandbox:8000
+      SEED_DEMO: "1"
+    ports: ["127.0.0.1:8080:8080"]
+    volumes:
+      - liblearn-data:/data
+
+volumes:
+  liblearn-data:

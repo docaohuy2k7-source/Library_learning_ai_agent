@@ -1,0 +1,40 @@
+{
+  "title": "Điểm trung bình lớp",
+  "statement": "Đọc diem.csv bằng pandas và viết hàm avg() trả về điểm trung bình; khi chạy trực tiếp thì in ra giá trị đó.",
+  "starter_code": "import pandas as pd\n\ndef avg():\n    ...\n",
+  "files": [
+    {
+      "path": "diem.csv",
+      "content": "lop,diem\nA,8\nB,6\n"
+    }
+  ],
+  "test_cases": [
+    {
+      "id": "t1",
+      "name": "avg() trả về 7",
+      "kind": "pytest",
+      "code": "def test_avg(submission):\n    assert submission.avg() == 7\n",
+      "stdin": "",
+      "expected_stdout": "",
+      "description": "",
+      "weight": 1,
+      "hidden": false
+    },
+    {
+      "id": "t2",
+      "name": "in ra 7.0",
+      "kind": "io",
+      "code": "",
+      "stdin": "",
+      "expected_stdout": "7.0",
+      "description": "",
+      "weight": 2,
+      "hidden": true
+    }
+  ],
+  "allowed_apis": [
+    "pandas.read_csv"
+  ],
+  "reference_solution": "import pandas as pd\n\ndef avg():\n    return pd.read_csv('diem.csv').diem.mean()\n\nif __name__ == '__main__':\n    print(avg())\n",
+  "estimated_minutes": 240
+}
