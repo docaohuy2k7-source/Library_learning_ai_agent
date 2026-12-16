@@ -1,128 +1,160 @@
-# Library Learning Agent
+# LibLearn – Library Learning AI Agent
 
-Nền tảng học thư viện lập trình với **hai vai trò tách biệt**. Có kèm web demo (`study_agent/web.py` + giao diện **React** ở `src/frontend`, đăng nhập thật) chạy trên một máy: mentor tại `/mentor`, học viên tại `/student`.
+LibLearn giúp mentor xây một khóa học về **một thư viện lập trình cụ thể** (ví dụ pandas 2.2.2) và giúp học viên học nó theo lộ trình, với bài giảng, bài tập code chạy thật và mini-project cuối khóa.
+AI nghiên cứu mã nguồn và tài liệu của thư viện để đề xuất lộ trình và soạn bài; mentor duyệt, sửa rồi xuất bản.
 
-```
-MENTOR  cung cấp: tài liệu, thư viện, link repo, hướng dẫn môi trường, mini-project + test case
-   │      AI research theo nguồn mentor đưa  ->  đề xuất LỘ TRÌNH (chỉ khung: chương, bài, mục tiêu, thời lượng)
-   │      mentor chỉnh sửa lộ trình  ->  kiểm tra (review)  ->  xuất bản  =  KHÓA HỌC (có mã tham gia)
-   ▼
-LEARNER tham gia bằng mã  ->  chưa có nội dung nào được sinh
-          mở bài N  ->  AI sinh ĐÚNG bài N (lý thuyết, ví dụ, bài tập, quiz)
-          quiz đạt (TB >= 3,5 sao)  ->  mở bài N+1;  điểm yếu bài trước được đưa vào prompt bài sau
-          hết bài  ->  mở mini-project của mentor, chấm bằng test case của mentor, AI giải thích lỗi
-```
+- **Trang giới thiệu:** <!-- TODO: thay bằng link GitHub Pages, vd https://docaohuy2k7-source.github.io/Library_learning_ai_agent/ --> _(đang cập nhật)_
+- **Hướng dẫn cài đặt nhanh:** [Cài đặt và chạy](#cài-đặt-và-chạy)
 
-| Gói | Vai trò |
-|---|---|
-| `course/` | Mô hình dữ liệu, lưu trữ JSON, `MentorService` và `LearnerService` (phân quyền theo vai trò) |
-| `learning_path/outline.py` | `build_outline` (đề xuất), `OutlineEditor` (mentor sửa, nguyên tử), `validate_outline` |
-| `learning_path/feedback.py` | Chẩn đoán lỗi mini-project, gợi ý 4 bậc, kiểm tra đầu ra LLM; `HttpSandbox` |
-| `learning_path/schedule_scheduler.py` | Xếp lộ trình vào khung giờ rảnh hằng tuần của người học |
-| `study_agent/roadmap.py` | `RoadmapGenerator`: research theo repo/tài liệu mentor đưa -> outline |
-| `study_agent/writer.py` | `QwenWriter`: sinh một bài theo yêu cầu từ căn cứ đã lưu trong khóa |
-| `study_agent/cli.py` | CLI `mentor ...` / `learner ...` (xem docstring) |
-| `library_research/` | Research API của thư viện (mô tả bên dưới) |
-
-## Quy tắc chính
-
-* **Mentor quyết định nội dung, AI đề xuất.** Lộ trình AI tạo ra có thể sửa hết (đổi tên, thời lượng, mục tiêu, ghi chú cho AI, thêm/xóa/di chuyển bài và chương). Tạo lại không được ghi đè chỉnh sửa của mentor nếu không `overwrite=True`.
-* **Chặn xuất bản khi thiếu:** chưa có bài, mini-project thiếu đề/test, test sai cú pháp, API của mini-project chưa có bài nào dạy, chưa có hướng dẫn môi trường. Cảnh báo (không chặn): thiếu lời giải mẫu, chưa ghim đúng phiên bản thư viện, bài thiếu căn cứ research.
-* **Khóa đã xuất bản bị khóa cấu trúc** (lộ trình, mini-project) vì có người đang học. Tài liệu và hướng dẫn môi trường vẫn sửa được; muốn sửa lớn thì `duplicate`.
-* **Chỉ mentor dùng LLM để soạn bài.** Mentor bấm "Tạo nội dung bằng AI" cho từng bài (`MentorService.generate_lesson`, một lần gọi cho đúng bài đó), xem trước, sửa tay (`save_lesson`) rồi học viên mới nhận được. Học viên `start_lesson` chỉ nhận **bản chụp** nội dung mentor đã duyệt, không gọi LLM; bài chưa tạo => `LessonNotGenerated` (HTTP 409, giao diện báo "Lesson haven't been generated, contact your mentor"). Có thể xuất bản khi chưa tạo hết bài và tạo bổ sung sau khi xuất bản.
-* **Bài 0 (`L0`) do hệ thống dựng, không dùng LLM.** Khi mentor tạo khóa, app tự dựng môi trường sandbox (`POST /envs`, venv đúng phiên bản thư viện) và soạn Bài 0 dạy học viên cài cùng môi trường trên máy mình. Mentor không cấu hình sandbox trên web (`PUT /env` đã bỏ); trạng thái môi trường hiện ở lộ trình, có nút "Thử dựng lại".
-* **Mini-project là một bài trong lộ trình.** Mentor tải lên file test (`.json`/`.py`), file đề bài (`.md`/`.txt`) và file đính kèm (PDF, DOCX, ZIP... tối đa 5 MB, lưu trên đĩa). Học viên tải đề về, làm trên web hoặc làm ở máy rồi **nộp file** (`submit_project_file`, kiểm tra đuôi file theo ngôn ngữ của khóa).
-* **Người học không bao giờ nhận:** lời giải mẫu, đáp án quiz trước khi nộp, lời giải bài tập, code/giá trị mong đợi của test ẩn.
-* **Sandbox:** `ProjectSpec` giờ mang theo `tests`, `files`, `environment` do mentor soạn; `HttpSandbox` gửi chúng trong `POST /run` (không gửi `reference_solution`). `tests_id` là mã băm của bộ test hiện tại.
-* **Web demo:** `cd src && python -m study_agent.web --seed-demo --sandbox-url http://127.0.0.1:8000`, hoặc `docker compose up -d --build`; xem `DOCKER.md` mục 4b.
-* **Docker:** `docker compose up -d --build sandbox` rồi `docker compose run --rm app --mock mentor list`; cài Docker và demo trên máy cá nhân: xem `DOCKER.md`.
-* **Chạy sandbox thật (không Docker):** `cd src/lib-sandbox && python -m sandbox serve` rồi truyền `--sandbox-url http://127.0.0.1:8000` cho `check-tests` / `submit` (chi tiết, cách tạo venv đúng phiên bản và giới hạn: `src/lib-sandbox/README.md`).
-* **Kiểm tra test của mentor:** `MentorService.validate_tests_against_reference` chạy lời giải mẫu qua sandbox; mọi test phải đạt.
-
-## Chạy thử
-
-```
-cd src && pip install -e ".[test]" && pytest
-export FIT_API_KEY=...        # chỉ cần cho bước AI; thêm --mock để chạy không LLM
-python -m study_agent --store data mentor create --user m1 --title "Pandas cơ bản" --library pandas --language python --version 2.2.2
-python -m study_agent --store data mentor material --user m1 --course <id> --kind repo --title Repo --url https://github.com/pandas-dev/pandas
-python -m study_agent --store data mentor project --user m1 --course <id> --file miniproject.json
-python -m study_agent --store data mentor roadmap --user m1 --course <id>
-python -m study_agent --store data mentor edit --user m1 --course <id> --ops ops.json   # [{"op":"rename_lesson","id":"L1","title":"..."}]
-python -m study_agent --store data mentor publish --user m1 --course <id>
-python -m study_agent --store data learner join --user l1 --code ABC123
-python -m study_agent --store data learner start --user l1 --enrollment <eid> --lesson L1
-```
-
-Giao diện `index.html` ở thư mục gốc là bản cũ của luồng sinh cả khóa, chưa được cập nhật.
-
-### Giao diện React (`src/frontend`)
-Vite + React 18 + React Router, hai ứng dụng một trang (`mentor`, `student`) dùng chung `src/common` (API, đăng nhập, tô màu cú pháp, ô nhập code). Build ra `study_agent/web_static/` để máy chủ Python phục vụ.
-```bash
-cd src/frontend && npm install
-npm run build        # ra study_agent/web_static (đã có sẵn bản build trong repo)
-npm test             # vitest
-npm run dev          # http://localhost:5173/mentor, proxy /api -> 127.0.0.1:8080
-```
-Luồng học viên: `/student` (thẻ các khóa đã tham gia + thẻ "+" nhập mã) -> `/student/courses/<eid>` (thông tin khóa, thanh "Tổng quan | Bản đồ | Mini-project") -> `map`, `lessons/<Lx>`, `checkpoints/<id>`, `project`; hồ sơ ở `/student/profile` (mở từ menu avatar).
-
-Luồng mentor: `/mentor` (thẻ các khóa + thẻ "+") -> `/mentor/courses/new` -> `/mentor/courses/<id>` (lộ trình, có thanh "Lộ trình | Chấm bài") -> `lessons/<Lx>` (tạo/sửa nội dung bài), `project` (mini-project), `grading`; hồ sơ ở `/mentor/profile` (menu avatar). Mọi màn hình đều có đường dẫn riêng (mở thẳng, F5, Back đều hoạt động).
+<!-- TODO: thêm ảnh chụp màn hình, vd docs/assets/screenshot-mentor.png -->
 
 ---
 
-## library_research
+## Thành viên
 
-Builds a version-specific, evidence-backed inventory of a library's public API for the roadmap agent.
-It answers *what exists, in which revision, and what evidence supports it*. The planner decides what to teach.
+<!-- TODO: điền họ tên, MSSV và phần phụ trách của từng thành viên. -->
 
-```python
-from library_research import LibraryResearcher
+| Họ và tên | MSSV | Vai trò / phần phụ trách | GitHub |
+|---|---|---|---|
+| Đỗ Cao Gia Huy | 25127057 |  Truy xuất thông tin (nghiên cứu thư viện) | [@docaohuy2k7-source](https://github.com/docaohuy2k7-source) |
+| Nguyễn Gia Huy | 25127351 | Xây dựng lộ trình học tập | [@NgHuy-us](https://github.com/NgHuy-us) |
+| Võ Trần Thái Sơn | 25127492 | Kiểm chứng (sandbox, chạy và chấm code) | [@VTTS1210](https://github.com/VTTS1210) |
+| Ngũ Hoàng Cường | 25127285 | Xây dựng lộ trình học tập | [@hoangcuong22112007-oss](https://github.com/hoangcuong22112007-oss) |
+| Nguyễn Minh Trí | 25127528 | Giao diện và tích hợp hệ thống | [@dngmtri-dev](https://github.com/ngmtri-dev) |
+| Võ Văn Vọng | 25127251 | Kiểm chứng (sandbox, chạy và chấm code) | [@vovong951-web](https://github.com/vovong951-web) |
+**Môn học:** Tư duy tính toán · **Lớp:** 25C07 · **Giảng viên hướng dẫn:** Võ Nhật Tân · **Trường:** Trường ĐH Khoa học Tự nhiên, ĐHQG-HCM
 
-result = LibraryResearcher().research(
-    "imgui", "C++", version="1.91.0", repository="ocornut/imgui", limit=20)
+---
 
-if result.status != "verified":
-    raise RuntimeError([l.message for l in result.limitations])
-result.export("imgui.json")
+## Tính năng chính
+
+**Mentor** (`/mentor`)
+- Tạo khóa học cho một thư viện và phiên bản cụ thể; AI đề xuất lộ trình (chương, bài, mục tiêu, thời lượng), mentor sửa toàn bộ.
+- Tạo nội dung từng bài bằng AI (giải thích, ví dụ, quiz, bài tập code), xem trước, sửa tay rồi xuất bản. **Chỉ mentor dùng AI**; học viên không gọi AI.
+- Mini-project cuối khóa: mentor tải lên đề bài, file test (io / pytest) và file đính kèm.
+- **Cập nhật khóa đã xuất bản** mà không cần nhân bản: thêm bài/chương mới, hoặc tạo *bản cập nhật* của một bài (bài mới đặt ngay sau bài cũ, có nhãn và thời gian), rồi công bố kèm lời nhắn cho học viên.
+- Chấm bài mini-project, xem tiến độ học viên.
+
+**Học viên** (`/student`)
+- Tham gia khóa bằng mã; bài học mở khóa dần (đạt quiz trung bình từ 3,5 sao).
+- Bài 0 hướng dẫn dựng đúng môi trường; hệ thống tự dựng sandbox, học viên không phải cấu hình.
+- Mỗi bài chia 3 bước: **Bài giảng → Thực hành → Luyện tập**. Khi làm luyện tập, bài giảng bị ẩn; câu sai có nút dẫn về đúng đoạn bài giảng.
+- Ô viết code có tô màu cú pháp; code chạy trong sandbox cách ly, AI giải thích lỗi và gợi ý theo bậc.
+- Nhận thông báo khi mentor cập nhật khóa; bản cập nhật của bài cũ mở được ngay.
+- Nền sáng/tối lưu theo tài khoản.
+
+---
+
+## Cài đặt và chạy
+
+### Cách 1: Docker (khuyên dùng)
+
+Cần [Docker Desktop](https://www.docker.com/products/docker-desktop/).
+
+```bash
+git clone https://github.com/docaohuy2k7-source/Library_learning_ai_agent.git
+cd Library_learning_ai_agent
+cp .env.example .env          # Windows: copy .env.example .env
+# mở .env, điền FIT_API_KEY (để trống = chế độ offline: bài soạn theo mẫu, không dùng AI)
+docker compose up -d --build
 ```
 
-Command line: `python -m library_research imgui c++ --repository ocornut/imgui --version 1.91.0 -o imgui.json`
+Mở trình duyệt:
+- Mentor: http://127.0.0.1:8080/mentor
+- Học viên: http://127.0.0.1:8080/student
+- Kiểm tra sandbox: http://127.0.0.1:8000/health (phải thấy `"isolation": {"level": "full", ...}`)
 
-## Layout
+Tài khoản demo (bật bằng `SEED_DEMO=1`):
 
-| File | Responsibility |
+| Vai trò | Email | Mật khẩu |
+|---|---|---|
+| Mentor | `mentor@liblearn.demo` | `Mentor#2026` |
+| Học viên | `hocvien@liblearn.demo` | `HocVien#2026` |
+
+Dừng: `docker compose down`. Chi tiết, chia sẻ image qua Docker Hub và xử lý lỗi: [DOCKER.md](DOCKER.md).
+
+### Cách 2: Chạy bằng Python (không Docker)
+
+Cần Python ≥ 3.10. Sandbox cách ly đầy đủ cần Linux (hoặc WSL).
+
+```bash
+cd src
+pip install -e ".[test]"
+
+# Terminal 1: sandbox (http://127.0.0.1:8000)
+cd src/lib-sandbox && python -m sandbox serve --port 8000
+
+# Terminal 2: web app (http://127.0.0.1:8080)
+cd src && python -m study_agent.web --seed-demo --sandbox-url http://127.0.0.1:8000
+```
+
+Thêm `--offline` để chạy không cần API key. Giao diện React đã được build sẵn trong `src/study_agent/web_static`, nên không cần Node.js để chạy.
+
+### Cấu hình (`.env`)
+
+| Biến | Ý nghĩa |
 |---|---|
-| `models.py` | Data model: `ApiRecord`, `Evidence`, `SourceSet`, `ResearchResult`, `Limitation` |
-| `util.py` | Language names, version comparison, symlink-safe file walking and reading |
-| `net.py` | HTTP client: http/https only, no internal addresses, size cap, token only to `api.github.com` |
-| `trust.py` | Which documentation hosts count as official, and doc/version matching |
-| `repository.py` | Find and pin a repository; `Checkout`, a temporary clone that deletes itself |
-| `manifest.py` | Package manifests (pyproject, package.json, CMake, vcpkg, pom, ...) and API-root detection |
-| `extractors/` | `python.py` (ast), `cpp.py` (headers, export macros), `javascript.py`, `java.py`, plus shared `base.py` and `treesitter.py` |
-| `docs.py` | Documentation excerpts, stored as evidence per page |
-| `usage.py` | Real usage mined from the library's own tests, examples and tutorials |
-| `ranking.py` | Evidence filter, scoring with written reasons, stages, lifecycle partners |
-| `researcher.py` | `LibraryResearcher`: runs the pipeline and owns cleanup |
+| `FIT_API_KEY` | Khóa API của máy chủ AI. **Không commit, không đưa vào image.** |
+| `FIT_BASE_URL`, `FIT_MODEL` | Dùng nhà cung cấp tương thích OpenAI khác (vd Gemini, Groq). Để trống = máy chủ FIT. |
+| `FIT_STREAM`, `FIT_SPLIT_LESSON`, `FIT_NO_THINK` | Chống lỗi 502/504 khi sinh bài dài (mặc định bật). |
+| `FIT_MAX_TOKENS` | Độ dài tối đa mỗi lần gọi AI (mặc định 1500). |
+| `LESSON_QUIZ_COUNT`, `LESSON_EXERCISE_COUNT` | Số câu quiz / bài tập cho mỗi API trong bài. |
+| `SANDBOX_LIBS` | Thư viện cài sẵn trong image sandbox, vd `pandas==2.2.2`. |
+| `WEB_PORT`, `SANDBOX_PORT` | Cổng web (mặc định 8080) và sandbox (8000). |
+| `SEED_DEMO` | `1` = tạo tài khoản và khóa demo. |
 
-## Cloned repositories are temporary
+---
 
-* A clone made by `research()` lives in a fresh directory, under `workdir` or the system temp dir.
-  It is **deleted when `research()` returns or raises**, including after a failed clone.
-* Results stay usable afterwards. Every record and piece of code evidence carries a permalink pinned to
-  the commit (`https://github.com/<owner>/<repo>/blob/<commit>/<path>#L<line>`).
-  In the result, `source_root` is set to `None` and `checkout_removed` to `True`.
-* `keep_checkout=True` keeps the clone as a cache keyed by repo@ref and reuses it on later runs.
-* Directories you pass as `source_root`, and installed packages, are never modified or deleted.
-* A repository found only by GitHub search is not cloned unless you pass `repository=` or `allow_search_match=True`.
-* Clones use `core.symlinks=false`, and every file walk skips symlinks, so a repository cannot point the
-  extractor at files outside itself.
-
-## Tests
+## Kiến trúc
 
 ```
-pip install -e ".[treesitter,test]"
-pytest
+Trình duyệt (React: /mentor, /student)
+        │  JSON API, cookie phiên theo vai trò
+        ▼
+study_agent/web.py ──► course/ (MentorService, LearnerService, lưu JSON)
+        │                 ├─► study_agent/roadmap.py + library_research/  (research thư viện → lộ trình)
+        │                 ├─► study_agent/writer.py + fit_client.py       (AI soạn bài, chỉ mentor)
+        │                 └─► learning_path/feedback.py                   (chẩn đoán lỗi, gợi ý)
+        ▼
+lib-sandbox (HTTP): dựng môi trường đúng phiên bản, chạy code học viên trong namespace cách ly
 ```
 
-The tests run offline: HTTP is mocked, and clones use a fake resolver or a local git origin.
-Tree-sitter tests are skipped if a grammar package is not installed.
+| Thư mục | Vai trò |
+|---|---|
+| `src/frontend/` | Hai ứng dụng React 18 + Vite (mentor, student); build vào `src/study_agent/web_static/` |
+| `src/study_agent/` | Máy chủ web (`web.py`), CLI (`cli.py`), sinh lộ trình (`roadmap.py`), sinh bài (`writer.py`), client AI (`fit_client.py`) |
+| `src/course/` | Mô hình dữ liệu khóa học, `MentorService`, `LearnerService`, mini-project, cập nhật khóa và thông báo |
+| `src/learning_path/` | Khung lộ trình (`outline.py`), phản hồi lỗi (`feedback.py`), xếp lịch học |
+| `src/library_research/` | Research API của thư viện (v4.0.0): mã nguồn, tài liệu, ví dụ → danh sách API có căn cứ. Xem [README riêng](src/library_research/README.md) |
+| `src/lib-sandbox/` | Dịch vụ sandbox: dựng môi trường, chạy code cách ly, chạy test mini-project. Xem [README riêng](src/lib-sandbox/README.md) |
+| `examples/demo/` | Mini-project và lời giải mẫu của khóa demo |
+
+`index.html` ở thư mục gốc là giao diện thử nghiệm cũ, không còn dùng.
+
+---
+
+## Quy tắc chính
+
+- **Mentor quyết định nội dung, AI chỉ đề xuất.** Tạo lại bằng AI không ghi đè bài mentor đã sửa nếu không chọn ghi đè.
+- **Chặn xuất bản khi thiếu:** chưa có bài, mini-project thiếu đề hoặc test, test sai cú pháp, API của mini-project chưa được dạy. Có thể xuất bản khi chưa tạo hết nội dung bài; học viên mở bài chưa có nội dung sẽ thấy "Lesson haven't been generated, contact your mentor".
+- **Khóa đã xuất bản chỉ được thêm, không sửa hay xóa bài cũ.** Bài đã có học viên mở thì giữ nguyên; muốn sửa thì tạo bản cập nhật ở trang "Cập nhật khóa học". Đạt quiz ở bản cập nhật được tính là đạt bài cũ.
+- **Học viên không bao giờ nhận:** lời giải mẫu, đáp án quiz trước khi nộp, lời giải bài tập, test ẩn.
+- **Bí mật:** `.env` không vào git (`.gitignore`) và không vào image Docker (`.dockerignore`).
+
+---
+
+## Kiểm thử
+
+```bash
+cd src && pip install -e ".[treesitter,test]" && pytest     # app + research module
+cd src/lib-sandbox && pytest                                 # sandbox
+cd src/frontend && npm ci && npm test                        # giao diện React (Vitest)
+```
+
+Sửa giao diện: `npm run dev` trong `src/frontend` để chạy thử, `npm run build` để build lại `web_static`.
+
+---
+
+## Giấy phép
+
+Xem [LICENSE](LICENSE).
