@@ -35,6 +35,11 @@ class LessonOutline:
     notes: str = ""                           # ghi chú của mentor cho AI khi sinh bài ("nhấn mạnh lỗi X")
     essential: bool = True
     origin: str = "ai"                        # ai | mentor (mentor tạo hoặc đã sửa)
+    # Bài thêm SAU khi khóa đã xuất bản (cập nhật khóa học). Bài gốc có các trường này rỗng.
+    tag: str = ""                             # nhãn mentor đặt: "Bổ sung", "Cập nhật"...
+    added_at: str = ""                        # thời điểm công bố cho học viên
+    revision_of: str = ""                     # id bài cũ mà bài này là bản cập nhật
+    release_id: str = ""                      # id thông báo đã công bố bài này
 
 
 @dataclass

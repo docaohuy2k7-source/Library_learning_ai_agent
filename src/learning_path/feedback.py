@@ -90,6 +90,9 @@ class ProjectSpec:
     kind: str = "project"            # project | exercise
     inline_tests: list[dict] = field(default_factory=list)   # test đi kèm (bài tập); sandbox dùng thay cho tests_id
     files: list[dict] = field(default_factory=list)          # {"path","content"} dữ liệu mẫu đi kèm
+    # --- web app (LibLearn): test do MENTOR soạn cho mini-project + môi trường sandbox tự dựng ---
+    tests: list[dict] = field(default_factory=list)          # {"id","name","kind","code","stdin","expected_stdout","weight"}
+    environment: dict = field(default_factory=dict)          # {"runtime","packages"}
 
 
 @dataclass
@@ -126,14 +129,24 @@ class HttpSandbox:
     def run(self, code, spec, timeout_s=30):
         payload = {"code": code, "tests_id": spec.tests_id, "library": spec.library,
                    "version": spec.version, "timeout_s": timeout_s, "language": norm_lang(spec.language) or "python"}
-        if spec.inline_tests:
-            payload["tests"] = spec.inline_tests
+        tests = spec.tests or spec.inline_tests              # test của mentor (mini-project) hoặc test đi kèm bài tập
+        if tests:
+            payload["tests"] = tests
         if spec.files:
             payload["files"] = spec.files
-        req = urllib.request.Request(self.base_url + "/run", data=json.dumps(payload).encode(),
+        if spec.environment:
+            payload["environment"] = spec.environment
+        req = urllib.request.Request(self.base_url + "/run", data=json.dumps(payload, ensure_ascii=False).encode(),
                                      headers={"Content-Type": "application/json"})
         with urllib.request.urlopen(req, timeout=self.timeout) as r:
             return RunResult.from_dict(json.loads(r.read()))
+
+    def ensure_env(self, library: str, version: str, language: str = "python") -> dict:
+        """Nhờ sandbox tự dựng môi trường đúng phiên bản. Trả {"state": ready|failed|unavailable, "message": ...}."""
+        body = json.dumps({"library": library, "version": version, "language": language}).encode()
+        req = urllib.request.Request(self.base_url + "/envs", data=body, headers={"Content-Type": "application/json"})
+        with urllib.request.urlopen(req, timeout=max(self.timeout, 1000)) as r:
+            return json.loads(r.read())
 
 
 # ---------- 3. Phân loại lỗi (không dùng LLM) ----------

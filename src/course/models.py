@@ -12,7 +12,7 @@ import json
 from dataclasses import dataclass, field
 from typing import Optional
 
-from learning_path import ApiItem, CourseOutline, LearnerProfile, Lesson
+from learning_path import ApiItem, CourseOutline, LearnerProfile, Lesson, LessonOutline
 
 
 class Role(str, enum.Enum):
@@ -75,6 +75,16 @@ class ProjectFile:
 
 
 @dataclass
+class Attachment:
+    """File mentor tải lên cho mini-project (đề bài PDF/DOCX, tài liệu yêu cầu...). Nội dung nằm trên đĩa, không nằm trong JSON khóa học."""
+    id: str
+    name: str
+    size: int
+    role: str = "requirements"     # requirements | other
+    stored: str = ""               # tên file trên đĩa (đã làm sạch)
+
+
+@dataclass
 class MiniProject:
     title: str = ""
     statement: str = ""            # đề bài
@@ -84,6 +94,7 @@ class MiniProject:
     allowed_apis: list[str] = field(default_factory=list)        # API đề bài dùng => AI lộ trình phải dạy
     reference_solution: str = ""   # NỘI BỘ: không bao giờ gửi cho người học
     estimated_minutes: int = 240
+    attachments: list[Attachment] = field(default_factory=list)  # file mentor tải lên cho người học tải về
 
 
 @dataclass
@@ -95,6 +106,47 @@ class ApiContext:
     excerpts: list[dict] = field(default_factory=list)   # {"source_type","excerpt","url"}
     examples: list[dict] = field(default_factory=list)   # {"path","line","excerpt"}
     source_url: str = ""
+
+
+@dataclass
+class LessonDoc:
+    """Nội dung MỘT bài do MENTOR sinh (AI) hoặc soạn tay. Học viên không bao giờ kích hoạt LLM: họ chỉ nhận bản đã có ở đây.
+    id "L0" là bài chuẩn bị môi trường (do hệ thống dựng từ EnvSetup, không dùng LLM)."""
+    content: Optional[Lesson] = None
+    generation: dict = field(default_factory=dict)       # {"source","degraded","warnings","at"}
+    edited_by_mentor: bool = False
+    updated_at: str = ""
+
+    @property
+    def ready(self) -> bool:
+        """Học viên chỉ được học khi bài có nội dung và không phải bản dự phòng do LLM lỗi."""
+        return self.content is not None and not self.generation.get("degraded")
+
+
+@dataclass
+class PendingLesson:
+    """Bài mentor thêm vào khóa ĐÃ xuất bản nhưng chưa công bố: học viên chưa thấy, mentor còn sửa/xóa được."""
+    chapter: str                            # id chương (chương có sẵn hoặc chương đang chờ)
+    lesson: LessonOutline
+    after: str = ""                         # đặt ngay sau bài này (bản cập nhật); rỗng = cuối chương
+    created_at: str = ""
+
+
+@dataclass
+class PendingChapter:
+    id: str
+    title: str
+    created_at: str = ""
+
+
+@dataclass
+class Announcement:
+    """Thông báo cập nhật khóa gửi tới mọi học viên đang học."""
+    id: str
+    at: str
+    message: str = ""
+    lessons: list[dict] = field(default_factory=list)    # {"id","title","tag","revision_of","revision_title","chapter"}
+    chapters: list[str] = field(default_factory=list)    # tên chương mới
 
 
 @dataclass
@@ -118,9 +170,15 @@ class Course:
     api_items: list[ApiItem] = field(default_factory=list)
     api_context: dict[str, ApiContext] = field(default_factory=dict)
     research_notes: list[str] = field(default_factory=list)
+    lesson_docs: dict[str, LessonDoc] = field(default_factory=dict)   # "L0", "L1"... -> nội dung do mentor duyệt
+    env_status: dict = field(default_factory=dict)       # {"state": pending|ready|failed|unavailable, "message", "at"}: hệ thống tự dựng sandbox
     created_at: str = ""
     updated_at: str = ""
     published_at: str = ""
+    # Cập nhật sau khi xuất bản: chỉ THÊM bài/chương (bài đã công bố không sửa, không xóa được)
+    pending_chapters: list[PendingChapter] = field(default_factory=list)
+    pending_lessons: list[PendingLesson] = field(default_factory=list)
+    announcements: list[Announcement] = field(default_factory=list)
 
     def material_urls(self, *kinds: str) -> list[str]:
         return [m.url for m in self.materials if m.url and (not kinds or m.kind in kinds)]
@@ -140,6 +198,7 @@ class LessonProgress:
     weak_apis: list[str] = field(default_factory=list)   # điểm yếu để bài sau ôn lại
     started_at: str = ""
     completed_at: str = ""
+    exercises_done: list[int] = field(default_factory=list)   # chỉ số bài thực hành đã chạy đạt trên sandbox
 
 
 @dataclass
@@ -152,6 +211,17 @@ class ProjectAttempt:
     log_id: str = ""
     hint_level: int = 1
     feedback: Optional[dict] = None
+    filename: str = ""                      # tên file người học nộp (nếu nộp bằng file)
+
+
+@dataclass
+class CheckpointAttempt:
+    """Một lần làm bài kiểm tra nhỏ (ôn lại một nhóm bài đã học)."""
+    n: int
+    submitted_at: str
+    avg_stars: float
+    passed: bool
+    stars: dict[str, int] = field(default_factory=dict)  # "L1:0" (bài:chỉ số câu) -> 1..5 sao
 
 
 @dataclass
@@ -165,8 +235,14 @@ class Enrollment:
     project_status: str = "locked"          # locked | available | completed
     project_attempts: list[ProjectAttempt] = field(default_factory=list)
     joined_at: str = ""
+    checkpoints: dict[str, list[CheckpointAttempt]] = field(default_factory=dict)  # "K1" -> các lần làm
+    exams: dict[str, dict] = field(default_factory=dict)   # "K1" -> {"attempt", "source": ai|bank, "questions": [...có đáp án...]}
+    read_announcements: list[str] = field(default_factory=list)   # id thông báo học viên đã xem
 
 
+EXAM_MAX_CHAPTERS = 2                       # cứ 1-2 chương thì có 1 bài kiểm tra (không chặn việc học tiếp)
+EXAM_MAX_LESSONS = 4                        # nhóm đủ 4 bài thì chốt bài kiểm tra sớm, không đợi đủ 2 chương
+CHECKPOINT_QUESTIONS_PER_LESSON = 2
 PASS_AVG_STARS = 3.5                        # quiz đạt khi trung bình từ 3,5 sao (giữ nguyên quy tắc cũ)
 
 
