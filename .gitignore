@@ -29,6 +29,12 @@ build/
 # ===== Môi trường (venv) sandbox tự tạo, có thể rất nặng =====
 envs/
 
+# ===== Web app: dữ liệu chạy thử, Node =====
+src/data/
+data/
+node_modules/
+src/frontend/dist/
+
 # ===== Kết quả sinh ra khi chạy sandbox =====
 screenshots/
 report*.json
