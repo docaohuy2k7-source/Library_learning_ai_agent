@@ -1,0 +1,321 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>LibLearn – Học thư viện lập trình theo lộ trình</title>
+<meta name="description" content="LibLearn: AI nghiên cứu một thư viện lập trình, mentor duyệt lộ trình, học viên học bằng bài giảng, bài tập code chạy thật và mini-project.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Be+Vietnam+Pro:wght@400;500;600;700;800&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --ink:#161A2B; --ink2:#3D4256; --mut:#6B7088; --bg:#F6F5FB; --pn:#FFFFFF; --ln:#E3E2EE;
+    --ac:#4F46C8; --ac2:#E4E2FB; --ok:#2F7D62; --warm:#B58F2E;
+    --r:18px; --mono:"JetBrains Mono",ui-monospace,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  html{scroll-behavior:smooth}
+  body{margin:0;font-family:"Be Vietnam Pro",system-ui,-apple-system,"Segoe UI",sans-serif;color:var(--ink);background:var(--bg);line-height:1.6;font-size:17px}
+  a{color:var(--ac)}
+  img{max-width:100%;height:auto;display:block}
+  .wrap{max-width:1140px;margin:0 auto;padding:0 24px}
+  code{font-family:var(--mono);font-size:.9em;background:var(--ac2);padding:1px 6px;border-radius:6px}
+
+  /* nav */
+  header.top{position:sticky;top:0;z-index:10;background:rgba(246,245,251,.88);backdrop-filter:blur(10px);border-bottom:1px solid var(--ln)}
+  header.top .wrap{display:flex;align-items:center;gap:28px;height:64px}
+  .brand{display:flex;align-items:center;gap:10px;font-weight:800;font-size:20px;color:var(--ink);text-decoration:none}
+  .brand i{font-style:normal;font-family:var(--mono);background:var(--ink);color:#fff;border-radius:10px;width:36px;height:36px;display:grid;place-items:center;font-size:15px}
+  nav.links{display:flex;gap:22px;margin-left:auto}
+  nav.links a{color:var(--ink2);text-decoration:none;font-weight:500;font-size:15px}
+  nav.links a:hover{color:var(--ac)}
+  .btn{display:inline-flex;align-items:center;gap:8px;border-radius:12px;padding:12px 20px;font-weight:700;font-size:15px;text-decoration:none;border:1.5px solid var(--ink);color:var(--ink);background:transparent;cursor:pointer}
+  .btn.p{background:var(--ink);color:#fff}
+  .btn:hover{transform:translateY(-1px)}
+  @media (max-width:820px){nav.links{display:none}}
+
+  /* hero */
+  .hero{padding:72px 0 40px}
+  .hero .grid{display:grid;grid-template-columns:1.05fr 1fr;gap:48px;align-items:center}
+  .eyebrow{display:inline-block;font-weight:600;font-size:14px;color:var(--ac);background:var(--ac2);border-radius:99px;padding:5px 12px;margin-bottom:18px}
+  h1{font-size:clamp(36px,5vw,58px);line-height:1.08;margin:0 0 18px;letter-spacing:-.02em;font-weight:800}
+  h1 em{font-style:normal;color:var(--ac)}
+  .lead{font-size:19px;color:var(--ink2);margin:0 0 28px;max-width:34em}
+  .cta{display:flex;gap:12px;flex-wrap:wrap}
+  .shot{border-radius:var(--r);border:1px solid var(--ln);box-shadow:0 30px 60px -30px rgba(22,26,43,.35);overflow:hidden;background:#fff}
+  .shot .bar{height:28px;background:#EEEDF6;display:flex;align-items:center;gap:6px;padding:0 12px}
+  .shot .bar span{width:10px;height:10px;border-radius:99px;background:#D2D0E2}
+  @media (max-width:900px){.hero .grid{grid-template-columns:1fr}}
+
+  /* sections */
+  section{padding:72px 0}
+  section.alt{background:var(--pn);border-top:1px solid var(--ln);border-bottom:1px solid var(--ln)}
+  h2{font-size:clamp(28px,3.2vw,38px);line-height:1.15;margin:0 0 12px;letter-spacing:-.01em;font-weight:800}
+  .sub{color:var(--mut);margin:0 0 36px;max-width:40em}
+
+  /* flow */
+  .flow{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;counter-reset:s}
+  .flow .st{background:var(--pn);border:1px solid var(--ln);border-radius:var(--r);padding:22px;position:relative}
+  section.alt .flow .st{background:var(--bg)}
+  .flow .st::before{counter-increment:s;content:counter(s);display:grid;place-items:center;width:34px;height:34px;border-radius:99px;background:var(--ac);color:#fff;font-weight:800;margin-bottom:12px}
+  .flow h3{margin:0 0 6px;font-size:18px}
+  .flow p{margin:0;color:var(--ink2);font-size:15px}
+  .who{font-size:12px;font-weight:700;text-transform:uppercase;letter-spacing:.06em;color:var(--mut);margin-bottom:4px}
+  @media (max-width:900px){.flow{grid-template-columns:1fr 1fr}}
+  @media (max-width:560px){.flow{grid-template-columns:1fr}}
+
+  /* features */
+  .feat{display:grid;grid-template-columns:1fr 1fr;gap:20px}
+  .card{background:var(--pn);border:1px solid var(--ln);border-radius:var(--r);padding:26px}
+  .card h3{margin:0 0 4px;font-size:20px;display:flex;align-items:center;gap:10px}
+  .card .tag{font-size:12px;font-weight:700;padding:3px 10px;border-radius:99px;background:var(--ac2);color:var(--ac)}
+  .card .tag.s{background:#DDF0E8;color:var(--ok)}
+  .card ul{margin:12px 0 0;padding-left:20px}
+  .card li{margin:7px 0;color:var(--ink2)}
+  .card li b{color:var(--ink)}
+  @media (max-width:820px){.feat{grid-template-columns:1fr}}
+
+  /* gallery */
+  .gal{display:grid;gap:40px}
+  .gal figure{margin:0;display:grid;grid-template-columns:260px 1fr;gap:28px;align-items:center}
+  .gal figure:nth-child(even){grid-template-columns:1fr 260px}
+  .gal figure:nth-child(even) figcaption{order:2}
+  .gal figcaption b{display:block;font-size:19px;color:var(--ink);margin-bottom:6px}
+  .gal figcaption{font-size:15px;color:var(--ink2)}
+  .gal a{display:block;cursor:zoom-in}
+  .gal .hint{display:block;font-size:13px;color:var(--mut);margin-top:10px}
+  @media (max-width:900px){.gal figure,.gal figure:nth-child(even){grid-template-columns:1fr}.gal figure:nth-child(even) figcaption{order:0}}
+
+  /* modules */
+  .mods{display:grid;grid-template-columns:repeat(4,1fr);gap:16px}
+  .mod{border-radius:var(--r);padding:22px;background:var(--bg);border:1px solid var(--ln)}
+  .mod .ic{font-family:var(--mono);font-size:13px;color:var(--ac);font-weight:500}
+  .mod h3{margin:6px 0 6px;font-size:18px}
+  .mod p{margin:0;font-size:15px;color:var(--ink2)}
+  .arch{margin-top:28px;background:var(--ink);color:#E9E8F5;border-radius:var(--r);padding:24px 26px;font-family:var(--mono);font-size:14px;line-height:1.75;overflow-x:auto;white-space:pre}
+  @media (max-width:900px){.mods{grid-template-columns:1fr 1fr}}
+  @media (max-width:560px){.mods{grid-template-columns:1fr}}
+
+  /* setup */
+  .steps{display:grid;gap:16px;max-width:860px}
+  .step{display:grid;grid-template-columns:44px 1fr;gap:16px;align-items:start}
+  .step .n{width:44px;height:44px;border-radius:12px;background:var(--ink);color:#fff;display:grid;place-items:center;font-weight:800}
+  .step>div{min-width:0}
+  .step h3{margin:6px 0 8px;font-size:18px}
+  .step p{margin:0 0 8px;color:var(--ink2)}
+  .code{position:relative;background:var(--ink);color:#E9E8F5;border-radius:12px;padding:14px 56px 14px 16px;font-family:var(--mono);font-size:14px;white-space:pre;overflow-x:auto}
+  .code .cm{color:#8C92B0}
+  .copy{position:absolute;top:8px;right:8px;border:1px solid #3A4056;background:#22273A;color:#E9E8F5;border-radius:8px;padding:4px 10px;font:600 12px "Be Vietnam Pro",sans-serif;cursor:pointer}
+  table.acc{border-collapse:collapse;margin-top:6px;font-size:15px;display:block;overflow-x:auto;max-width:100%}
+  table.acc td,table.acc th{border:1px solid var(--ln);padding:8px 12px;text-align:left}
+  table.acc th{background:var(--bg)}
+  .note{margin-top:28px;max-width:860px;border-left:4px solid var(--warm);background:#FFF7DC;border-radius:10px;padding:14px 18px;color:#3B3110;font-size:15px}
+
+  /* team */
+  .team{display:grid;grid-template-columns:repeat(3,1fr);gap:18px}
+  .mem{background:var(--pn);border:1px solid var(--ln);border-radius:var(--r);padding:24px;text-align:center}
+  .av{width:84px;height:84px;border-radius:99px;margin:0 auto 14px;background:var(--ac2);overflow:hidden}
+  .av img{width:100%;height:100%;object-fit:cover}
+  .mem h3{margin:0;font-size:17px}
+  .mem .role{color:var(--ac);font-weight:600;font-size:14px;margin:4px 0}
+  .mem .id{color:var(--mut);font-size:13px}
+  .mem a{font-size:14px;text-decoration:none}
+  .mem{min-width:0}
+  .mem a{overflow-wrap:anywhere}
+  @media (max-width:900px){.team{grid-template-columns:1fr 1fr}}
+  @media (max-width:520px){.team{grid-template-columns:1fr}}
+
+  footer{padding:36px 0;color:var(--mut);font-size:14px;border-top:1px solid var(--ln)}
+  footer .wrap{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap}
+</style>
+</head>
+<body>
+
+<header class="top">
+  <div class="wrap">
+    <a class="brand" href="#"><i>{ }</i>LibLearn</a>
+    <nav class="links" aria-label="Mục lục">
+      <a href="#cach-hoat-dong">Cách hoạt động</a>
+      <a href="#tinh-nang">Tính năng</a>
+      <a href="#kien-truc">Kiến trúc</a>
+      <a href="#cai-dat">Cài đặt</a>
+      <a href="#thanh-vien">Thành viên</a>
+    </nav>
+    <a class="btn p" href="https://github.com/docaohuy2k7-source/Library_learning_ai_agent">GitHub</a>
+  </div>
+</header>
+
+<main>
+  <div class="hero">
+    <div class="wrap grid">
+      <div>
+        <span class="eyebrow">Đồ án Tư duy tính toán · Lớp 25C07 · ĐH Khoa học Tự nhiên, ĐHQG-HCM</span>
+        <h1>Học một thư viện lập trình <em>theo lộ trình</em>, có căn cứ.</h1>
+        <p class="lead">LibLearn để AI nghiên cứu mã nguồn và tài liệu của một thư viện, đề xuất lộ trình và soạn bài. Mentor duyệt, sửa rồi xuất bản; học viên học bằng bài giảng, bài tập code chạy thật và mini-project cuối khóa.</p>
+        <div class="cta">
+          <a class="btn p" href="#cai-dat">Cài đặt và chạy thử</a>
+          <a class="btn" href="https://github.com/docaohuy2k7-source/Library_learning_ai_agent">Xem mã nguồn</a>
+        </div>
+      </div>
+      <a href="assets/student-quiz.jpg" target="_blank" rel="noopener" style="cursor:zoom-in"><div class="shot"><div class="bar"><span></span><span></span><span></span></div>
+        <img src="assets/student-quiz.jpg" width="2560" height="1600" alt="Màn hình học viên: phần luyện tập của bài groupby, đáp án đang chọn được tô nổi bật">
+      </div></a>
+    </div>
+  </div>
+
+  <section id="cach-hoat-dong" class="alt">
+    <div class="wrap">
+      <h2>Cách hoạt động</h2>
+      <p class="sub">AI lo phần nghiên cứu và soạn nháp, mentor giữ quyền quyết định nội dung, học viên chỉ nhận bài đã được duyệt.</p>
+      <div class="flow">
+        <div class="st"><div class="who">Mentor</div><h3>Tạo khóa học</h3><p>Chọn thư viện và phiên bản (vd pandas 2.2.2), đưa link repo và tài liệu.</p></div>
+        <div class="st"><div class="who">AI</div><h3>Nghiên cứu và đề xuất</h3><p>Đọc mã nguồn, tài liệu và ví dụ của thư viện, đề xuất lộ trình và soạn nội dung từng bài.</p></div>
+        <div class="st"><div class="who">Mentor</div><h3>Duyệt và xuất bản</h3><p>Sửa lộ trình, xem trước từng bài, thêm mini-project và test, rồi xuất bản kèm mã tham gia.</p></div>
+        <div class="st"><div class="who">Học viên</div><h3>Học và làm bài</h3><p>Học theo từng bước; code chạy trong sandbox cách ly, AI giải thích lỗi và gợi ý theo bậc.</p></div>
+      </div>
+    </div>
+  </section>
+
+  <section id="tinh-nang">
+    <div class="wrap">
+      <h2>Tính năng</h2>
+      <p class="sub">Hai giao diện tách biệt cho hai vai trò, chạy trên cùng một máy chủ.</p>
+      <div class="feat">
+        <div class="card">
+          <h3>Mentor <span class="tag">/mentor</span></h3>
+          <ul>
+            <li><b>Lộ trình do AI đề xuất,</b> mentor sửa được tất cả: tên, thời lượng, mục tiêu, thứ tự.</li>
+            <li><b>Chỉ mentor dùng AI</b> để soạn bài; xem trước và sửa tay trước khi học viên nhận.</li>
+            <li><b>Mini-project</b> với đề bài, file test (io / pytest) và file đính kèm.</li>
+            <li><b>Cập nhật khóa đã xuất bản</b> mà không cần nhân bản: thêm bài, chương, hoặc bản cập nhật của một bài, rồi gửi thông báo cho học viên.</li>
+            <li><b>Chấm bài</b> và theo dõi tiến độ học viên.</li>
+          </ul>
+        </div>
+        <div class="card">
+          <h3>Học viên <span class="tag s">/student</span></h3>
+          <ul>
+            <li><b>Bài 0</b> hướng dẫn dựng đúng môi trường; sandbox do hệ thống tự dựng.</li>
+            <li><b>Mỗi bài 3 bước:</b> Bài giảng → Thực hành → Luyện tập. Khi luyện tập, bài giảng được ẩn.</li>
+            <li><b>Câu trả lời sai</b> có nút dẫn về đúng đoạn bài giảng cần xem lại.</li>
+            <li><b>Ô viết code tô màu cú pháp,</b> chạy thật trong sandbox, nộp mini-project bằng file.</li>
+            <li><b>Thông báo</b> khi mentor cập nhật khóa; nền sáng/tối lưu theo tài khoản.</li>
+          </ul>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="alt" aria-label="Hình ảnh ứng dụng">
+    <div class="wrap">
+      <h2>Giao diện</h2>
+      <p class="sub">Ảnh chụp từ khóa demo "pandas groupby" chạy ở chế độ offline.</p>
+      <div class="gal">
+        <figure>
+          <figcaption><b>Mentor: lộ trình khóa học</b>Khóa đã xuất bản chỉ để xem. Muốn thêm bài hoặc sửa một bài, mentor vào trang “Cập nhật khóa học”.<span class="hint">Bấm vào ảnh để xem cỡ lớn.</span></figcaption>
+          <a href="assets/mentor-roadmap.jpg" target="_blank" rel="noopener"><div class="shot"><div class="bar"><span></span><span></span><span></span></div><img src="assets/mentor-roadmap.jpg" width="2560" height="1600" loading="lazy" alt="Trang lộ trình của mentor với các bài và nút Cập nhật khóa học"></div></a>
+        </figure>
+        <figure>
+          <figcaption><b>Học viên: bài học 3 bước</b>Bài giảng, Thực hành và Luyện tập tách riêng; khi làm luyện tập, bài giảng được ẩn.<span class="hint">Bấm vào ảnh để xem cỡ lớn.</span></figcaption>
+          <a href="assets/student-lesson.jpg" target="_blank" rel="noopener"><div class="shot"><div class="bar"><span></span><span></span><span></span></div><img src="assets/student-lesson.jpg" width="2560" height="1600" loading="lazy" alt="Bài học của học viên với ba bước Bài giảng, Thực hành, Luyện tập"></div></a>
+        </figure>
+        <figure>
+          <figcaption><b>Học viên: bản đồ kiến thức</b>Bài học mở khóa dần khi đạt quiz trung bình từ 3,5 sao; bài kiểm tra chương nằm ngay trên bản đồ.<span class="hint">Bấm vào ảnh để xem cỡ lớn.</span></figcaption>
+          <a href="assets/student-map.jpg" target="_blank" rel="noopener"><div class="shot"><div class="bar"><span></span><span></span><span></span></div><img src="assets/student-map.jpg" width="2560" height="1600" loading="lazy" alt="Bản đồ bài học của học viên"></div></a>
+        </figure>
+        <figure>
+          <figcaption><b>Học viên: luyện tập</b>Đáp án đang chọn được tô nổi bật ở cả nền sáng và nền tối; câu sai có nút dẫn về đúng đoạn bài giảng.<span class="hint">Bấm vào ảnh để xem cỡ lớn.</span></figcaption>
+          <a href="assets/student-quiz.jpg" target="_blank" rel="noopener"><div class="shot"><div class="bar"><span></span><span></span><span></span></div><img src="assets/student-quiz.jpg" width="2560" height="1600" loading="lazy" alt="Phần luyện tập với đáp án đang chọn"></div></a>
+        </figure>
+      </div>
+    </div>
+  </section>
+
+  <section id="kien-truc">
+    <div class="wrap">
+      <h2>Kiến trúc</h2>
+      <p class="sub">Bốn phần chính, mỗi phần là một thư mục trong <code>src/</code>.</p>
+      <div class="mods">
+        <div class="mod"><div class="ic">library_research/</div><h3>Truy xuất thông tin</h3><p>Nghiên cứu thư viện từ mã nguồn, tài liệu và ví dụ; trả về danh sách API có căn cứ, gắn đúng phiên bản.</p></div>
+        <div class="mod"><div class="ic">learning_path/ · course/</div><h3>Lộ trình học tập</h3><p>Dựng lộ trình, soạn bài, quiz và bài tập; quản lý khóa học, tiến độ và cập nhật khóa.</p></div>
+        <div class="mod"><div class="ic">lib-sandbox/</div><h3>Kiểm chứng</h3><p>Dựng môi trường đúng phiên bản, chạy code học viên trong namespace cách ly, chấm test mini-project.</p></div>
+        <div class="mod"><div class="ic">study_agent/ · frontend/</div><h3>Giao diện và tích hợp</h3><p>Máy chủ web JSON API, hai ứng dụng React cho mentor và học viên, Docker.</p></div>
+      </div>
+<div class="arch">Trình duyệt (React: /mentor, /student)
+      │  JSON API
+      ▼
+study_agent/web.py ──► course/  (MentorService, LearnerService)
+      │                  ├─► library_research/   research thư viện → lộ trình
+      │                  ├─► writer.py + AI      soạn bài (chỉ mentor)
+      │                  └─► feedback.py         chẩn đoán lỗi, gợi ý
+      ▼
+lib-sandbox (HTTP): dựng môi trường, chạy code cách ly</div>
+    </div>
+  </section>
+
+  <section id="cai-dat" class="alt">
+    <div class="wrap">
+      <h2>Cài đặt và chạy</h2>
+      <p class="sub">Cách nhanh nhất là Docker. Hướng dẫn đầy đủ, cách chạy bằng Python và xử lý lỗi nằm trong <a href="https://github.com/docaohuy2k7-source/Library_learning_ai_agent#readme">README</a> và <a href="https://github.com/docaohuy2k7-source/Library_learning_ai_agent/blob/main/DOCKER.md">DOCKER.md</a>.</p>
+      <div class="steps">
+        <div class="step"><div class="n">1</div><div><h3>Cài Docker Desktop</h3><p>Tải tại <a href="https://www.docker.com/products/docker-desktop/">docker.com</a>, mở lên và chờ báo <b>Engine running</b>.</p></div></div>
+        <div class="step"><div class="n">2</div><div><h3>Tải mã nguồn</h3>
+          <div class="code"><button class="copy" type="button">Chép</button>git clone https://github.com/docaohuy2k7-source/Library_learning_ai_agent.git
+cd Library_learning_ai_agent</div></div></div>
+        <div class="step"><div class="n">3</div><div><h3>Tạo file cấu hình <code>.env</code></h3>
+          <div class="code"><button class="copy" type="button">Chép</button>copy .env.example .env      <span class="cm"># macOS/Linux: cp .env.example .env</span></div>
+          <p style="margin-top:8px">Mở <code>.env</code>, điền <code>FIT_API_KEY</code> của bạn. Để trống thì app chạy chế độ offline (bài soạn theo mẫu, không dùng AI). Không chia sẻ file này.</p></div></div>
+        <div class="step"><div class="n">4</div><div><h3>Chạy</h3>
+          <div class="code"><button class="copy" type="button">Chép</button>docker compose up -d --build</div>
+          <p style="margin-top:8px">Mở <b>http://127.0.0.1:8080/mentor</b> (mentor) và <b>http://127.0.0.1:8080/student</b> (học viên). Lần build đầu mất vài phút.</p>
+          <table class="acc"><tr><th>Vai trò</th><th>Email</th><th>Mật khẩu</th></tr>
+            <tr><td>Mentor</td><td><code>mentor@liblearn.demo</code></td><td><code>Mentor#2026</code></td></tr>
+            <tr><td>Học viên</td><td><code>hocvien@liblearn.demo</code></td><td><code>HocVien#2026</code></td></tr></table></div></div>
+      </div>
+      <div class="note"><b>Lưu ý:</b> trang này chỉ giới thiệu dự án. GitHub Pages không chạy được máy chủ Python, sandbox hay AI, nên muốn dùng thử ứng dụng hãy chạy theo các bước trên.</div>
+    </div>
+  </section>
+
+  <section id="thanh-vien">
+    <div class="wrap">
+      <h2>Thành viên</h2>
+      <p class="sub">Đồ án môn <b>Tư duy tính toán</b> · Lớp <b>25C07</b> · Giảng viên hướng dẫn: <b>Võ Nhật Tân</b> · Trường ĐH Khoa học Tự nhiên, ĐHQG-HCM.</p>
+      <div class="team">
+        <div class="mem"><div class="av"><img src="https://github.com/docaohuy2k7-source.png?size=168" alt="" loading="lazy" onerror="this.remove()"></div>
+          <h3>Đỗ Cao Gia Huy</h3><div class="role">Truy xuất thông tin (nghiên cứu thư viện)</div><div class="id">MSSV: 25127057</div><a href="https://github.com/docaohuy2k7-source">@docaohuy2k7-source</a></div>
+        <div class="mem"><div class="av"><img src="https://github.com/NgHuy-us.png?size=168" alt="" loading="lazy" onerror="this.remove()"></div>
+          <h3>Nguyễn Gia Huy</h3><div class="role">Xây dựng lộ trình học tập</div><div class="id">MSSV: 25127351</div><a href="https://github.com/NgHuy-us">@NgHuy-us</a></div>
+        <div class="mem"><div class="av"><img src="https://github.com/hoangcuong22112007-oss.png?size=168" alt="" loading="lazy" onerror="this.remove()"></div>
+          <h3>Ngũ Hoàng Cường</h3><div class="role">Xây dựng lộ trình học tập</div><div class="id">MSSV: 25127285</div><a href="https://github.com/hoangcuong22112007-oss">@hoangcuong22112007-oss</a></div>
+        <div class="mem"><div class="av"><img src="https://github.com/VTTS1210.png?size=168" alt="" loading="lazy" onerror="this.remove()"></div>
+          <h3>Võ Trần Thái Sơn</h3><div class="role">Kiểm chứng (sandbox, chạy và chấm code)</div><div class="id">MSSV: 25127492</div><a href="https://github.com/VTTS1210">@VTTS1210</a></div>
+        <div class="mem"><div class="av"><img src="https://github.com/vovong951-web.png?size=168" alt="" loading="lazy" onerror="this.remove()"></div>
+          <h3>Võ Văn Vọng</h3><div class="role">Kiểm chứng (sandbox, chạy và chấm code)</div><div class="id">MSSV: 25127251</div><a href="https://github.com/vovong951-web">@vovong951-web</a></div>
+        <div class="mem"><div class="av"><img src="https://github.com/ngmtri-dev.png?size=168" alt="" loading="lazy" onerror="this.remove()"></div>
+          <h3>Nguyễn Minh Trí</h3><div class="role">Giao diện và tích hợp hệ thống</div><div class="id">MSSV: 25127528</div><a href="https://github.com/ngmtri-dev">@ngmtri-dev</a></div>
+      </div>
+    </div>
+  </section>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>LibLearn · Tư duy tính toán 25C07 · Trường ĐH Khoa học Tự nhiên, ĐHQG-HCM</span>
+    <a href="https://github.com/docaohuy2k7-source/Library_learning_ai_agent">github.com/docaohuy2k7-source/Library_learning_ai_agent</a>
+  </div>
+</footer>
+
+<script>
+  document.querySelectorAll('.copy').forEach(function (b) {
+    b.addEventListener('click', function () {
+      var box = b.parentElement.cloneNode(true);
+      box.querySelectorAll('.copy, .cm').forEach(function (x) { x.remove(); });
+      var text = box.textContent.replace(/[ \t]+$/gm, '').trim();
+      if (navigator.clipboard) navigator.clipboard.writeText(text).then(function () {
+        b.textContent = 'Đã chép'; setTimeout(function () { b.textContent = 'Chép'; }, 1500);
+      });
+    });
+  });
+</script>
+</body>
+</html>
